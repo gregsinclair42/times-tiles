@@ -2,11 +2,56 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Times Tiles</title>
-<!-- GitHub Pages serves index.html at the site root. The game itself lives in "Times Tiles.html". -->
-<meta http-equiv="refresh" content="0; url=Times%20Tiles.html">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maths Tiles</title>
+<!-- Landing page for GitHub Pages. The games are the two self-contained files linked below. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@800&family=Nunito:wght@600&display=swap" rel="stylesheet">
+<style>
+:root { --paper: #f3f8fd; --sheet: #ffffff; --rule: #c6dbee; --ink: #1d3250; --ink-soft: #5b7391; --accent: #ff6a45; color-scheme: light; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--paper);
+  background-image: linear-gradient(var(--rule) 1px, transparent 1px), linear-gradient(90deg, var(--rule) 1px, transparent 1px);
+  background-size: 24px 24px;
+  color: var(--ink); font-family: "Nunito", "Segoe UI", system-ui, sans-serif; font-weight: 600;
+  display: grid; place-items: center; padding: 24px 16px;
+}
+main { width: 100%; max-width: 520px; display: flex; flex-direction: column; gap: 16px; }
+h1 { font-family: "Baloo 2", "Trebuchet MS", sans-serif; font-weight: 800; font-size: 34px; line-height: 1; margin: 0; }
+p { margin: 0; color: var(--ink-soft); }
+.games { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+a.game {
+  display: flex; flex-direction: column; gap: 6px; padding: 16px;
+  background: var(--sheet); border: 3px solid var(--ink); border-radius: 18px; box-shadow: 0 5px 0 var(--ink);
+  color: var(--ink); text-decoration: none;
+}
+a.game:active { transform: translateY(5px); box-shadow: none; }
+a.game:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+a.game b { font-family: "Baloo 2", "Trebuchet MS", sans-serif; font-size: 26px; line-height: 1; }
+a.game b span { color: var(--accent); }
+a.game i { font-style: normal; font-family: "Baloo 2", "Trebuchet MS", sans-serif; font-size: 30px; line-height: 1; color: var(--accent); }
+a.game small { font-size: 14px; color: var(--ink-soft); }
+</style>
 </head>
 <body>
-<p><a href="Times%20Tiles.html">Play Times Tiles</a></p>
+<main>
+  <h1>Pick a game</h1>
+  <p>Solve each block, then drag it onto the grid. Fill a row or column to clear it.</p>
+  <div class="games">
+    <a class="game" href="Sum%20Tiles.html">
+      <i>+ −</i>
+      <b>Sum <span>Tiles</span></b>
+      <small>Adding and taking away</small>
+    </a>
+    <a class="game" href="Times%20Tiles.html">
+      <i>× ÷</i>
+      <b>Times <span>Tiles</span></b>
+      <small>Multiplying and dividing</small>
+    </a>
+  </div>
+</main>
 </body>
 </html>

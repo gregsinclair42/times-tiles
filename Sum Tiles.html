@@ -1,0 +1,1209 @@
+<!DOCTYPE html>
+<html lang="en" data-game="sums">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Sum Tiles</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* Layout idea: a maths notebook. Graph-paper board, marker-coloured blocks, one column that fits a phone screen. */
+  --paper: #f3f8fd;
+  --sheet: #ffffff;
+  --rule: #c6dbee;
+  --ink: #1d3250;
+  --ink-soft: #5b7391;
+  --accent: #ff6a45;
+  --good: #14a37f;
+  --font-display: "Baloo 2", "Trebuchet MS", "Segoe UI", sans-serif;
+  --font-body: "Nunito", "Segoe UI", system-ui, sans-serif;
+  --cell: 34px;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--paper);
+  background-image:
+    linear-gradient(var(--rule) 1px, transparent 1px),
+    linear-gradient(90deg, var(--rule) 1px, transparent 1px);
+  background-size: 24px 24px;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-weight: 600;
+  overflow: hidden;
+  -webkit-user-select: none; user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+#app {
+  height: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 10px 16px 8px;
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+}
+
+/* Header */
+header { width: 100%; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+h1 {
+  font-family: var(--font-display); font-weight: 800; font-size: 26px; line-height: 1;
+  margin: 0; margin-right: auto; letter-spacing: -0.01em;
+}
+h1 span { color: var(--accent); }
+.stats { display: flex; gap: 6px; }
+.stat {
+  background: var(--sheet); border: 2px solid var(--ink); border-radius: 10px;
+  padding: 2px 10px 3px; text-align: center; min-width: 58px; line-height: 1.1;
+}
+.stat small { display: block; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); }
+.stat b { font-family: var(--font-display); font-size: 20px; font-variant-numeric: tabular-nums; }
+.pill-btn {
+  background: var(--sheet); border: 2px solid var(--ink); border-radius: 999px;
+  padding: 5px 12px; font-weight: 800; font-size: 13px;
+  box-shadow: 0 2px 0 var(--ink);
+}
+.pill-btn:active { transform: translateY(2px); box-shadow: none; }
+
+/* Level strip */
+#levelbar { width: 100%; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 800; }
+#levelbar[hidden] { display: none; }
+#levelbar b { font-family: var(--font-display); font-size: 16px; white-space: nowrap; }
+#levelbar span { color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.meter { flex: 1; height: 14px; background: var(--sheet); border: 2px solid var(--ink); border-radius: 999px; overflow: hidden; }
+#lv-fill { height: 100%; width: 0; background: var(--good); transition: width .35s ease-out; }
+
+/* Board */
+#board-wrap { position: relative; }
+#board {
+  display: grid;
+  grid-template-columns: repeat(10, var(--cell));
+  grid-template-rows: repeat(10, var(--cell));
+  background: var(--sheet);
+  border-radius: 10px;
+  box-shadow: 0 0 0 3px var(--ink), 0 6px 0 3px rgba(29, 50, 80, .18);
+  overflow: hidden;
+}
+.cell { border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); position: relative; }
+.cell.filled::after, .cell.preview::after, .pc::after {
+  content: ""; position: absolute; inset: 1px; border-radius: 22%;
+  background: var(--c);
+  box-shadow: inset 0 -3px 0 rgba(0,0,0,.16), inset 0 2px 0 rgba(255,255,255,.35);
+}
+.cell.preview::after { opacity: .45; }
+.cell.glow { background: #fff3c4; }
+.cell.clearing { background: #fff3c4; }
+.cell.clearing::after { animation: pop .5s ease-in forwards; }
+@keyframes pop {
+  0% { transform: scale(1); }
+  30% { transform: scale(1.2); background: #fff; box-shadow: 0 0 14px 5px #ffd84a; }
+  100% { transform: scale(.1) rotate(40deg); opacity: 0; }
+}
+#board.shake { animation: boardshake .4s; }
+@keyframes boardshake { 20% { transform: translate(-4px, 2px); } 40% { transform: translate(4px, -2px); } 60% { transform: translate(-3px, -1px); } 80% { transform: translate(2px, 1px); } }
+
+/* Celebration effects */
+#flash { position: fixed; inset: 0; z-index: 200; pointer-events: none; opacity: 0; }
+#flash.go { animation: flash .6s ease-out; }
+@keyframes flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+.spark {
+  position: fixed; left: 0; top: 0; width: 11px; height: 11px; border-radius: 3px; z-index: 210; pointer-events: none;
+  animation: spark .85s cubic-bezier(.15, .7, .3, 1) forwards;
+}
+@keyframes spark {
+  0% { transform: translate(var(--x), var(--y)) scale(1) rotate(0deg); opacity: 1; }
+  100% { transform: translate(calc(var(--x) + var(--dx)), calc(var(--y) + var(--dy))) scale(.3) rotate(var(--rot)); opacity: 0; }
+}
+.card.win { animation: win .6s ease-out; }
+@keyframes win { 0% { background: #b9f3df; transform: scale(1); } 35% { transform: scale(1.04); } 100% { background: var(--sheet); transform: scale(1); } }
+.slot.just { animation: just .6s ease-out; }
+@keyframes just { 0% { transform: scale(.9); background: #b9f3df; } 50% { transform: scale(1.07); } 100% { transform: scale(1); background: var(--sheet); } }
+
+#toast {
+  position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%);
+  font-family: var(--font-display); font-weight: 800; font-size: 28px; white-space: nowrap;
+  color: var(--ink); background: #ffe27a; border: 3px solid var(--ink); border-radius: 14px;
+  padding: 2px 16px; pointer-events: none; opacity: 0;
+}
+#toast { text-align: center; line-height: 1.15; }
+#toast small { display: block; font-size: 16px; padding-bottom: 4px; }
+#toast.show { animation: toast 1.1s ease-out; }
+#toast.show.long { animation-duration: 2.6s; }
+@keyframes toast { 0% { opacity: 0; transform: translate(-50%, -30%) scale(.8); } 15% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -90%); } }
+
+/* Pieces */
+.piece { position: relative; flex: none; }
+.pc { position: absolute; display: grid; place-items: center; }
+.pc i {
+  position: relative; z-index: 1; font-style: normal; font-family: var(--font-display); font-weight: 800;
+  color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.3); line-height: 1;
+}
+
+.pc.x::after { opacity: .3; }
+.pc.x i { color: var(--ink); text-shadow: none; opacity: .75; }
+.pips { position: relative; z-index: 1; width: 64%; height: 64%; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 9%; }
+.pips b { border-radius: 50%; background: #fff; box-shadow: 0 1px 0 rgba(0,0,0,.3); }
+.pips b.off { visibility: hidden; }
+
+/* Tray */
+#tray { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.slot {
+  height: 136px; min-width: 0;
+  background: var(--sheet); border: 2px dashed var(--ink-soft); border-radius: 14px;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  padding: 8px 4px 7px; touch-action: none; cursor: pointer;
+}
+.slot .stage { flex: 1; display: grid; place-items: center; }
+.slot.locked .piece { opacity: .45; filter: saturate(.55); }
+.slot.ready { border-style: solid; border-color: var(--ink); cursor: grab; box-shadow: 0 3px 0 var(--ink); }
+.slot.empty { border-color: var(--rule); cursor: default; }
+.slot.dragging .piece { visibility: hidden; }
+.eq {
+  font-family: var(--font-display); font-weight: 800; font-size: 17px; line-height: 1;
+  padding: 4px 10px 3px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.eq.long { font-size: 13px; padding: 4px 7px 3px; }
+.slot.locked .eq { background: var(--accent); color: #fff; }
+.slot.ready .eq { color: var(--good); }
+#tip { margin: 0; font-size: 13px; color: var(--ink-soft); text-align: center; }
+
+#ghost { position: fixed; left: 0; top: 0; pointer-events: none; z-index: 50; filter: drop-shadow(0 8px 6px rgba(29,50,80,.3)); }
+
+/* Dialogs */
+.overlay {
+  position: fixed; inset: 0; z-index: 100; background: rgba(29, 50, 80, .55);
+  display: none; align-items: center; justify-content: center; padding: 16px;
+}
+.overlay.open { display: flex; }
+.card {
+  width: 100%; max-width: 360px; max-height: 100%; overflow-y: auto;
+  background: var(--sheet); border: 3px solid var(--ink); border-radius: 20px;
+  box-shadow: 0 8px 0 rgba(29,50,80,.5);
+  padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center;
+}
+.card h2 { font-family: var(--font-display); font-weight: 800; font-size: 24px; margin: 0; line-height: 1.1; text-wrap: balance; }
+.card p { margin: 0; line-height: 1.35; }
+#q-stage { min-height: 70px; display: grid; place-items: center; }
+#q-words { font-size: 15px; color: var(--ink-soft); min-height: 2.7em; display: grid; place-items: center; }
+#q-eq { font-family: var(--font-display); font-weight: 800; font-size: 34px; display: flex; align-items: center; gap: 8px; line-height: 1; }
+#q-ans {
+  min-width: 78px; height: 50px; padding: 0 8px; border: 3px solid var(--ink); border-radius: 12px;
+  display: grid; place-items: center; background: var(--paper); font-variant-numeric: tabular-nums;
+}
+#q-ans.wrong { animation: shake .35s; border-color: var(--accent); }
+#q-ans.right { border-color: var(--good); background: #d9f6ec; color: var(--good); }
+@keyframes shake { 25% { transform: translateX(-7px); } 50% { transform: translateX(7px); } 75% { transform: translateX(-4px); } }
+#q-hint { font-size: 14px; min-height: 2.7em; display: grid; place-items: center; }
+#q-hint b { color: var(--accent); }
+.pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; width: 100%; }
+.pad button {
+  height: 48px; border: 2px solid var(--ink); border-radius: 12px; background: var(--sheet);
+  font-family: var(--font-display); font-weight: 800; font-size: 22px; box-shadow: 0 3px 0 var(--ink);
+}
+.pad button:active { transform: translateY(3px); box-shadow: none; }
+.pad .go { background: var(--accent); color: #fff; font-size: 18px; }
+.row { display: flex; gap: 8px; width: 100%; justify-content: center; flex-wrap: wrap; }
+.link-btn { font-weight: 800; font-size: 14px; color: var(--ink-soft); text-decoration: underline; padding: 4px 8px; }
+.big-btn {
+  background: var(--accent); color: #fff; border: 2px solid var(--ink); border-radius: 14px;
+  font-family: var(--font-display); font-weight: 800; font-size: 20px; padding: 8px 22px; box-shadow: 0 3px 0 var(--ink);
+}
+.big-btn:active { transform: translateY(3px); box-shadow: none; }
+.tables { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; width: 100%; }
+.tog {
+  height: 42px; border: 2px solid var(--ink); border-radius: 10px; background: var(--sheet);
+  font-family: var(--font-display); font-weight: 800; font-size: 18px;
+}
+.tog[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: 100%; }
+.seg .tog { font-size: 15px; }
+.seg.four { grid-template-columns: repeat(4, 1fr); }
+#q-eq.long { font-size: 26px; }
+.seg.two { grid-template-columns: repeat(2, 1fr); }
+.seg.two .tog { height: auto; min-height: 42px; padding: 4px 6px; line-height: 1.15; }
+.box { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
+.box[hidden] { display: none; }
+.stepper { display: grid; grid-template-columns: 48px 1fr 48px; align-items: center; gap: 8px; width: 100%; }
+.stepper b { font-family: var(--font-display); font-size: 22px; }
+#s-level-desc { font-size: 14px; color: var(--ink-soft); }
+.label { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); align-self: flex-start; }
+#over-score { font-family: var(--font-display); font-weight: 800; font-size: 54px; line-height: 1; color: var(--accent); }
+#over-practice { font-size: 15px; }
+#over-practice b { font-family: var(--font-display); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cell.clearing::after, #toast.show, #q-ans.wrong, #board.shake, .card.win, .slot.just { animation-duration: .01s; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1 id="title">Times <span>Tiles</span></h1>
+    <div class="stats">
+      <div class="stat"><small>Score</small><b id="score">0</b></div>
+      <div class="stat"><small>Best</small><b id="best">0</b></div>
+      <div class="stat"><small>Streak</small><b id="streak">0</b></div>
+    </div>
+    <button class="pill-btn" id="btn-settings" type="button">Levels</button>
+    <button class="pill-btn" id="btn-new" type="button">New game</button>
+    <button class="pill-btn" id="btn-sound" type="button" aria-pressed="true">Sound on</button>
+  </header>
+
+  <div id="levelbar">
+    <b id="lv-name">Level 1</b>
+    <div class="meter"><div id="lv-fill"></div></div>
+    <span id="lv-count">0 / 10</span>
+  </div>
+
+  <div id="board-wrap">
+    <div id="board" aria-label="Game board, 10 by 10"></div>
+    <div id="toast" aria-live="polite"></div>
+  </div>
+
+  <div id="tray"></div>
+  <p id="tip">Tap a block and solve it. Then drag it onto the grid. Fill a whole row or column to clear it.</p>
+</div>
+
+<div id="flash"></div>
+
+<!-- Question -->
+<div class="overlay" id="q-overlay" role="dialog" aria-modal="true" aria-labelledby="q-eq">
+  <div class="card">
+    <div id="q-stage"></div>
+    <p id="q-words"></p>
+    <div id="q-eq"><span id="q-left"></span><span>=</span><span id="q-ans"></span></div>
+    <p id="q-hint"></p>
+    <div class="pad" id="pad"></div>
+    <div class="row">
+      <button class="link-btn" id="q-hint-btn" type="button">Show a hint</button>
+      <button class="link-btn" id="q-close" type="button">Back to the grid</button>
+    </div>
+  </div>
+</div>
+
+<!-- Settings -->
+<div class="overlay" id="s-overlay" role="dialog" aria-modal="true" aria-labelledby="s-title">
+  <div class="card">
+    <h2 id="s-title">What should we practise?</h2>
+    <div class="seg two" id="s-how">
+      <button class="tog" type="button" data-auto="1">Get harder as I learn</button>
+      <button class="tog" type="button" data-auto="0">Pick the tables myself</button>
+    </div>
+    <div class="box" id="s-auto-box">
+      <span class="label">Current level</span>
+      <div class="stepper">
+        <button class="tog" type="button" id="lv-down" aria-label="Lower the level">−</button>
+        <b id="s-level">Level 1</b>
+        <button class="tog" type="button" id="lv-up" aria-label="Raise the level">+</button>
+      </div>
+      <p id="s-level-desc"></p>
+    </div>
+    <div class="box" id="s-custom-box">
+      <span class="label" id="s-opt-label"></span>
+      <div id="s-opts"></div>
+      <span class="label">Questions</span>
+      <div class="seg" id="s-mode"></div>
+    </div>
+    <button class="big-btn" id="s-done" type="button">Done</button>
+  </div>
+</div>
+
+<!-- Game over -->
+<div class="overlay" id="o-overlay" role="dialog" aria-modal="true" aria-labelledby="o-title">
+  <div class="card">
+    <h2 id="o-title">No room left!</h2>
+    <div id="over-score">0</div>
+    <p id="over-stats"></p>
+    <p id="over-practice"></p>
+    <button class="big-btn" id="o-again" type="button">Play again</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var N = 10;
+  var COLORS = ['#ff7a59', '#f2ae12', '#2fbf98', '#4c9dff', '#a67cff', '#ff6fae'];
+  // Block shapes, keyed by how many cells they have.
+  var SHAPES = {
+    1: ['X'],
+    2: ['XX'],
+    3: ['XXX', 'XX/X.'],
+    4: ['XXXX', 'XX/XX', 'XXX/X..', 'XXX/.X.', 'XX./.XX'],
+    5: ['XXXXX', 'XXX/X../X..', 'XXX/XX.', 'XXX/.X./.X.', '.X./XXX/.X.'],
+    6: ['XXX/XXX', 'XXXX/XX..', 'XXX/XX./X..'],
+    7: ['XXXX/XXX.', 'XXX/XXX/X..', 'XXX/.X./XXX'],
+    8: ['XXXX/XXXX', 'XXX/XXX/XX.', 'XXX/X.X/XXX'],
+    9: ['XXX/XXX/XXX', 'XXXXX/XXXX.'],
+    10: ['XXXXX/XXXXX', 'XXXX/XXXX/XX..'],
+    11: ['XXXX/XXXX/XXX.'],
+    12: ['XXXX/XXXX/XXXX']
+  };
+  var NEED = 10; // right-first-try answers needed to move up a level
+
+  var $ = function (id) { return document.getElementById(id); };
+  var rand = function (n) { return Math.floor(Math.random() * n); };
+  var randInt = function (lo, hi) { return lo + rand(hi - lo + 1); };
+  var pick = function (a) { return a[rand(a.length)]; };
+  var settings;
+
+  // ---------- shapes ----------
+  function normalize(cells) {
+    var mr = Math.min.apply(null, cells.map(function (x) { return x[0]; }));
+    var mc = Math.min.apply(null, cells.map(function (x) { return x[1]; }));
+    return cells.map(function (x) { return [x[0] - mr, x[1] - mc]; });
+  }
+  function parseShape(s) {
+    var cells = [];
+    s.split('/').forEach(function (line, r) {
+      line.split('').forEach(function (ch, c) { if (ch === 'X') cells.push([r, c]); });
+    });
+    return cells;
+  }
+  function rotate(cells) { return normalize(cells.map(function (x) { return [x[1], -x[0]]; })); }
+  function flip(cells) { return normalize(cells.map(function (x) { return [x[0], -x[1]]; })); }
+  // A random shape with n cells, turned a random way, cells listed in reading order.
+  function shapeCells(n) {
+    var cells = parseShape(pick(SHAPES[n]));
+    for (var t = rand(4); t > 0; t--) cells = rotate(cells);
+    if (Math.random() < 0.5) cells = flip(cells);
+    return cells.sort(function (p, q) { return p[0] - q[0] || p[1] - q[1]; });
+  }
+  function someColors(n) {
+    var pool = COLORS.slice(), out = [];
+    while (out.length < n) out.push(pool.splice(rand(pool.length), 1)[0]);
+    return out;
+  }
+
+  // =====================================================================
+  // Game 1: multiplying and dividing
+  // =====================================================================
+  var TIMES = {
+    name: ['Times', 'Tiles'],
+    store: 'timesTiles.v1',
+    defaults: { tables: [2, 3, 4, 5, 10], mode: 'both' },
+    modes: [['mul', '× only'], ['div', '÷ only'], ['both', '× and ÷']],
+    optLabel: 'Times tables',
+    // Each level adds one new thing. "fresh" tables come up more often so the new facts get practice.
+    levels: [
+      { tables: [2, 5, 10], mode: 'mul', fresh: [], note: 'the ×2, ×5 and ×10 tables' },
+      { tables: [2, 3, 4, 5, 10], mode: 'mul', fresh: [3, 4], note: 'the ×3 and ×4 tables' },
+      { tables: [2, 3, 4, 5, 10], mode: 'both', fresh: [], note: 'division' },
+      { tables: [2, 3, 4, 5, 6, 10], mode: 'both', fresh: [6], note: 'the ×6 table' },
+      { tables: [2, 3, 4, 5, 6, 9, 10], mode: 'both', fresh: [9], note: 'the ×9 table' },
+      { tables: [2, 3, 4, 5, 6, 7, 9, 10], mode: 'both', fresh: [7], note: 'the ×7 table' },
+      { tables: [2, 3, 4, 5, 6, 7, 8, 9, 10], mode: 'both', fresh: [8], note: 'the ×8 table' },
+      { tables: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11], mode: 'both', fresh: [11], note: 'the ×11 table' },
+      { tables: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], mode: 'both', fresh: [12], note: 'the ×12 table' },
+      { tables: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], mode: 'both', fresh: [6, 7, 8, 9, 11, 12], max: 12, note: 'numbers up to 12 × 12' }
+    ],
+    describe: function (L) {
+      return L.tables.map(function (t) { return '×' + t; }).join(' ')
+        + (L.mode === 'both' ? ', multiplying and dividing' : ', multiplying only')
+        + (L.max ? ', numbers up to 12' : '');
+    },
+    rules: function () {
+      if (settings.auto) {
+        var L = this.levels[settings.level - 1];
+        return { tables: L.tables, mode: L.mode, fresh: L.fresh, max: L.max || 10 };
+      }
+      return { tables: settings.tables, mode: settings.mode, fresh: [], max: 10 };
+    },
+    newFact: function () {
+      var R = this.rules();
+      var table = (R.fresh.length && Math.random() < 0.5) ? pick(R.fresh) : pick(R.tables);
+      return { a: table, b: 2 + rand(R.max - 1) };
+    },
+    factKey: function (f) { return Math.min(f.a, f.b) + 'x' + Math.max(f.a, f.b); },
+    build: function (f) {
+      var a = f.a, b = f.b, t;
+      if (Math.random() < 0.5) { t = a; a = b; b = t; }
+      var mode = this.rules().mode;
+      var op = mode === 'both' ? (Math.random() < 0.5 ? 'mul' : 'div') : mode;
+      var kind, cells = [];
+      if (a * b <= 16 && Math.max(a, b) <= 8 && Math.random() < 0.65) {
+        // Array: a rows of b squares.
+        kind = 'array';
+        for (var r = 0; r < a; r++) for (var c = 0; c < b; c++) cells.push([r, c]);
+      } else {
+        // Equal groups: a blocks with b in each.
+        kind = 'group';
+        var n = Math.min(a, b), k = Math.max(a, b);
+        a = n; b = k;
+        cells = shapeCells(n);
+      }
+      return { kind: kind, cells: cells, a: a, b: b, total: a * b, op: op, answer: op === 'mul' ? a * b : b };
+    },
+    left: function (p) { return p.op === 'mul' ? p.a + ' × ' + p.b : p.total + ' ÷ ' + p.a; },
+    label: function (p, i, show) {
+      if (p.kind !== 'group') return '';
+      return (p.op === 'div' && !show) ? '?' : p.b;
+    },
+    crossed: function () { return false; },
+    missText: function (p) { return Math.min(p.a, p.b) + ' × ' + Math.max(p.a, p.b) + ' = ' + p.total; },
+    words: function (p) {
+      if (p.kind === 'array') {
+        return p.op === 'mul'
+          ? p.a + (p.a === 1 ? ' row of ' : ' rows of ') + p.b + '. How many squares?'
+          : p.total + ' squares in ' + p.a + (p.a === 1 ? ' row' : ' rows') + '. How many in each row?';
+      }
+      return p.op === 'mul'
+        ? p.a + (p.a === 1 ? ' block with ' : ' blocks with ') + p.b + ' in each. How many altogether?'
+        : p.total + ' shared equally between ' + p.a + (p.a === 1 ? ' block' : ' blocks') + '. How many in each?';
+    },
+    hint: function (p) {
+      var seq = [], i;
+      if (p.op === 'mul') {
+        for (i = 1; i < p.a; i++) seq.push(p.b * i);
+        seq.push('<b>?</b>');
+        return 'Count by ' + p.b + 's, ' + p.a + (p.a === 1 ? ' time: ' : ' times: ') + seq.join(', ');
+      }
+      for (i = 1; i <= p.b; i++) seq.push(p.a * i);
+      return 'Count by ' + p.a + 's up to ' + p.total + ': ' + seq.join(', ') + '. <b>How many numbers is that?</b>';
+    },
+    buildOptions: function (box) {
+      box.className = 'tables';
+      for (var t = 1; t <= 12; t++) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'tog'; b.dataset.v = t; b.textContent = '×' + t;
+        box.appendChild(b);
+      }
+    },
+    clickOption: function (v) {
+      var idx = settings.tables.indexOf(v);
+      if (idx >= 0) { if (settings.tables.length > 1) settings.tables.splice(idx, 1); }
+      else settings.tables.push(v);
+    },
+    optionOn: function (v) { return settings.tables.indexOf(v) >= 0; }
+  };
+
+  // =====================================================================
+  // Game 2: adding and taking away
+  // =====================================================================
+  var SUMS = {
+    name: ['Sum', 'Tiles'],
+    store: 'sumTiles.v1',
+    defaults: { top: 10, mode: 'both' },
+    modes: [['add', '+ only'], ['sub', '− only'], ['both', '+ and −']],
+    optLabel: 'Numbers up to',
+    pips: true,
+    levels: [
+      { addTop: 5, subTop: 0, note: 'adding up to 5' },
+      { addTop: 10, subTop: 0, note: 'adding up to 10' },
+      { addTop: 10, subTop: 10, note: 'taking away' },
+      { addTop: 20, subTop: 10, note: 'adding up to 20' },
+      { addTop: 20, subTop: 20, note: 'taking away from numbers up to 20' },
+      { addTop: 20, subTop: 20, three: true, note: 'adding three numbers' },
+      { addTop: 100, subTop: 20, three: true, note: 'adding two-digit numbers' },
+      { addTop: 100, subTop: 100, three: true, note: 'taking away two-digit numbers' },
+      { addTop: 100, subTop: 100, three: true, carry: true, note: 'adding with carrying' }
+    ],
+    describe: function (L) {
+      return 'Adding up to ' + L.addTop
+        + (L.subTop ? ', taking away up to ' + L.subTop : '')
+        + (L.three ? ', three numbers at once' : '')
+        + (L.carry ? ', with carrying' : '');
+    },
+    rules: function () {
+      if (settings.auto) return this.levels[settings.level - 1];
+      return {
+        addTop: settings.mode !== 'sub' ? settings.top : 0,
+        subTop: settings.mode !== 'add' ? settings.top : 0,
+        three: false, carry: settings.top === 100
+      };
+    },
+    newFact: function () {
+      var R = this.rules(), a, b, c, tries = 0;
+      var op = !R.subTop ? 'add' : !R.addTop ? 'sub' : (Math.random() < 0.5 ? 'add' : 'sub');
+      var top = op === 'add' ? R.addTop : R.subTop;
+      if (op === 'add' && R.three && Math.random() < 0.35) {
+        do { a = randInt(1, 9); b = randInt(1, 9); c = randInt(1, 9); } while (a + b + c > 20);
+        return { op: 'add', nums: [a, b, c] };
+      }
+      if (top === 100 && Math.random() < 0.65) {
+        if (op === 'add') {
+          do { a = randInt(10, 89); b = randInt(10, 89); }
+          while (a + b > 99 || (!R.carry && a % 10 + b % 10 > 9));
+          return { op: 'add', nums: [a, b] };
+        }
+        do { c = randInt(20, 99); b = randInt(10, c - 1); } while (c % 10 < b % 10);
+        return { op: 'sub', nums: [c, b] };
+      }
+      var lim = Math.min(top, 20), hi = Math.min(lim - 1, 10);
+      // At "up to 20", lean towards answers past 10, since those are the new ones.
+      do { a = randInt(1, hi); b = randInt(1, hi); tries++; }
+      while (a + b > lim || (lim === 20 && a + b <= 10 && tries < 30 && Math.random() < 0.6));
+      return op === 'add' ? { op: 'add', nums: [a, b] } : { op: 'sub', nums: [a + b, b] };
+    },
+    factKey: function (f) { return f.op + f.nums.join(','); },
+    build: function (f) {
+      var nums = f.nums, cols = someColors(3), cells, colors = [], labels = null, cross = null, kind, total, answer, i;
+      if (f.op === 'add') {
+        total = nums.reduce(function (s, n) { return s + n; }, 0);
+        answer = total;
+        if (nums.length === 2 && total <= 10 && Math.random() < 0.8) {
+          // Counting block: one square per thing, two colours for the two numbers.
+          kind = 'count';
+          cells = shapeCells(total);
+          for (i = 0; i < total; i++) colors.push(i < nums[0] ? cols[0] : cols[1]);
+        } else {
+          // Number block: one cell per number. Two-digit numbers split into tens and ones.
+          kind = 'parts';
+          labels = [];
+          nums.forEach(function (n, k) {
+            var bits = n > 20 ? [n - n % 10, n % 10].filter(Boolean) : [n];
+            bits.forEach(function (v) { labels.push(v); colors.push(cols[k]); });
+          });
+          cells = shapeCells(labels.length);
+        }
+      } else {
+        total = nums[0];
+        answer = nums[0] - nums[1];
+        if (total <= 10 && Math.random() < 0.8) {
+          // Counting block with some squares crossed out.
+          kind = 'count';
+          cells = shapeCells(total);
+          cross = [];
+          for (i = 0; i < total; i++) { colors.push(cols[0]); cross.push(i >= answer); }
+        } else {
+          // Two parts that make the whole; one part is missing.
+          kind = 'parts';
+          cells = shapeCells(2);
+          labels = [nums[1], null];
+          colors = [cols[0], cols[1]];
+        }
+      }
+      return { kind: kind, cells: cells, colors: colors, labels: labels, cross: cross, op: f.op, nums: nums, total: total, answer: answer };
+    },
+    left: function (p) { return p.op === 'add' ? p.nums.join(' + ') : p.nums[0] + ' − ' + p.nums[1]; },
+    label: function (p, i, show) {
+      if (p.kind === 'count') return (p.cross && p.cross[i] && !show) ? '✕' : '';
+      return p.labels[i] === null ? (show ? p.answer : '?') : p.labels[i];
+    },
+    crossed: function (p, i, show) { return !!(p.cross && p.cross[i] && !show); },
+    missText: function (p) { return this.left(p) + ' = ' + p.answer; },
+    words: function (p) {
+      if (p.kind === 'count') {
+        return p.op === 'add'
+          ? p.nums[0] + ' and ' + p.nums[1] + ' more. How many squares altogether?'
+          : p.nums[0] + ' squares, take away ' + p.nums[1] + '. How many are left?';
+      }
+      return p.op === 'add'
+        ? 'Add the numbers on the blocks.'
+        : 'The two blocks add up to ' + p.nums[0] + '. What is the missing number?';
+    },
+    hint: function (p) {
+      var n = p.nums, seq = [], i, a = n[0], b = n[1];
+      if (p.op === 'add') {
+        if (n.length === 3) return 'Add two first: ' + a + ' + ' + b + ' = ' + (a + b) + '. Then add ' + n[2] + '.';
+        if (a > 20 || b > 20) {
+          return 'Add the tens: ' + (a - a % 10) + ' + ' + (b - b % 10) + ' = ' + (a - a % 10 + b - b % 10)
+            + '. Add the ones: ' + a % 10 + ' + ' + b % 10 + ' = ' + (a % 10 + b % 10) + '. <b>Then add those two answers.</b>';
+        }
+        var big = Math.max(a, b), small = Math.min(a, b);
+        for (i = 1; i < small; i++) seq.push(big + i);
+        seq.push('<b>?</b>');
+        return 'Start at ' + big + ' and count on ' + small + ': ' + seq.join(', ');
+      }
+      if (a > 20) {
+        return 'Take away the tens: ' + (a - a % 10) + ' − ' + (b - b % 10) + ' = ' + (a - a % 10 - (b - b % 10))
+          + '. Take away the ones: ' + a % 10 + ' − ' + b % 10 + ' = ' + (a % 10 - b % 10) + '. <b>Then add those two answers.</b>';
+      }
+      for (i = 1; i < b; i++) seq.push(a - i);
+      seq.push('<b>?</b>');
+      return 'Start at ' + a + ' and count back ' + b + ': ' + seq.join(', ');
+    },
+    buildOptions: function (box) {
+      box.className = 'seg four';
+      [5, 10, 20, 100].forEach(function (t) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'tog'; b.dataset.v = t; b.textContent = t;
+        box.appendChild(b);
+      });
+    },
+    clickOption: function (v) { settings.top = v; },
+    optionOn: function (v) { return settings.top === v; }
+  };
+
+  // Which game this file is. "Sum Tiles.html" is the same file with data-game="sums".
+  var game = document.documentElement.getAttribute('data-game') === 'sums' ? SUMS : TIMES;
+  var LEVELS = game.levels;
+  $('title').innerHTML = game.name[0] + ' <span>' + game.name[1] + '</span>';
+
+  // ---------- saved settings ----------
+  settings = { auto: true, level: 1, progress: 0 };
+  Object.keys(game.defaults).forEach(function (k) {
+    var v = game.defaults[k];
+    settings[k] = Array.isArray(v) ? v.slice() : v;
+  });
+  var best = 0, soundOn = true;
+  try {
+    var saved = JSON.parse(localStorage.getItem(game.store) || 'null');
+    if (saved) {
+      Object.keys(game.defaults).forEach(function (k) {
+        var d = game.defaults[k], v = saved[k];
+        if (Array.isArray(d)) { if (Array.isArray(v) && v.length) settings[k] = v; }
+        else if (typeof v === typeof d) settings[k] = v;
+      });
+      if (saved.auto === false) settings.auto = false;
+      if (saved.level >= 1 && saved.level <= LEVELS.length) settings.level = Math.floor(saved.level);
+      if (saved.progress > 0 && saved.progress < NEED) settings.progress = Math.floor(saved.progress);
+      best = saved.best || 0;
+      if (saved.sound === false) soundOn = false;
+    }
+  } catch (e) {}
+  function save() {
+    var out = { best: best, sound: soundOn };
+    Object.keys(settings).forEach(function (k) { out[k] = settings[k]; });
+    try { localStorage.setItem(game.store, JSON.stringify(out)); } catch (e) {}
+  }
+
+  // ---------- state ----------
+  var grid, tray, score, streak, solved, firstTry, busy, over;
+  var review = new Map();       // facts she got wrong, asked again sooner
+  var sessionMissed = new Map();
+  var cellPx = 34;
+  var nextId = 1;
+
+  // ---------- sound and effects ----------
+  var actx = null, bus = null;
+  var calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function audio() {
+    if (!soundOn) return null;
+    try {
+      if (!actx) {
+        var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+        actx = new AC();
+        // Everything plays into one bus, with a soft echo for a bit of space.
+        bus = actx.createGain(); bus.gain.value = 0.8; bus.connect(actx.destination);
+        var delay = actx.createDelay(1), feedback = actx.createGain(), wet = actx.createGain(), damp = actx.createBiquadFilter();
+        delay.delayTime.value = 0.21; feedback.gain.value = 0.3; wet.gain.value = 0.32;
+        damp.type = 'lowpass'; damp.frequency.value = 2200;
+        bus.connect(delay); delay.connect(damp); damp.connect(feedback); feedback.connect(delay);
+        damp.connect(wet); wet.connect(actx.destination);
+      }
+      if (actx.state === 'suspended') actx.resume();
+      return actx;
+    } catch (e) { return null; }
+  }
+  // One synth note: two detuned saw waves and a sine underneath, through a low-pass filter
+  // that closes as the note fades. "soft" drops the saws for a rounder tone.
+  function tone(freq, at, dur, vol, slideTo, soft) {
+    var a = audio(); if (!a) return;
+    try {
+      var t = a.currentTime + at, end = t + dur;
+      var filter = a.createBiquadFilter(), amp = a.createGain();
+      filter.type = 'lowpass'; filter.Q.value = 4;
+      filter.frequency.setValueAtTime(Math.min(8000, freq * 6), t);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(250, freq * 1.2), end);
+      amp.gain.setValueAtTime(0.0001, t);
+      amp.gain.linearRampToValueAtTime((vol || 0.2) * 0.55, t + 0.035);
+      amp.gain.exponentialRampToValueAtTime(0.0001, end);
+      filter.connect(amp); amp.connect(bus);
+      var voices = soft ? [['sine', 0, 1], ['triangle', 5, 0.4]] : [['sawtooth', -8, 0.45], ['sawtooth', 8, 0.45], ['sine', 0, 0.8]];
+      voices.forEach(function (v) {
+        var o = a.createOscillator(), g = a.createGain();
+        o.type = v[0]; o.detune.value = v[1]; g.gain.value = v[2];
+        o.frequency.setValueAtTime(freq, t);
+        if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, end);
+        o.connect(g); g.connect(filter);
+        o.start(t); o.stop(end + 0.05);
+      });
+    } catch (e) {}
+  }
+  var sfx = {
+    pick: function () { tone(660, 0, 0.12, 0.12); },
+    place: function () { tone(220, 0, 0.28, 0.24, 110); },
+    wrong: function () { tone(196, 0, 0.4, 0.26, 147, true); },
+    correct: function (hot) {
+      [523, 659, 784, 1047].forEach(function (f, i) { tone(f, i * 0.09, 0.5, 0.18); });
+      if (hot) tone(1319, 0.36, 0.7, 0.18);
+    },
+    clear: function (lines) {
+      tone(220, 0, 0.6, 0.12, 1760);
+      [659, 784, 988, 1319].forEach(function (f, i) { tone(f, 0.14 + i * 0.07, 0.8, 0.16); });
+      if (lines > 1) [1568, 1976].forEach(function (f, i) { tone(f, 0.46 + i * 0.09, 0.9, 0.16); });
+    },
+    level: function () { [523, 659, 784, 1047, 784, 1047, 1319, 1568].forEach(function (f, i) { tone(f, i * 0.1, 0.6, 0.17); }); },
+    over: function () { [392, 330, 262].forEach(function (f, i) { tone(f, i * 0.24, 0.8, 0.2, null, true); }); }
+  };
+  function flash(rgb) {
+    if (calm) return;
+    var f = $('flash');
+    f.style.background = 'radial-gradient(circle, rgba(' + rgb + ',.12) 25%, rgba(' + rgb + ',.7))';
+    f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
+  }
+  function sparks(x, y, n, colors, spread) {
+    if (calm) return;
+    for (var i = 0; i < n; i++) {
+      var s = document.createElement('div'), ang = Math.random() * 6.283, d = spread * (0.35 + Math.random() * 0.65);
+      s.className = 'spark';
+      s.style.setProperty('--x', (x - 5) + 'px'); s.style.setProperty('--y', (y - 5) + 'px');
+      s.style.setProperty('--dx', Math.cos(ang) * d + 'px'); s.style.setProperty('--dy', (Math.sin(ang) * d + 30) + 'px');
+      s.style.setProperty('--rot', (rand(720) - 360) + 'deg');
+      s.style.background = pick(colors);
+      document.body.appendChild(s);
+      setTimeout(function (el) { el.remove(); }, 900, s);
+    }
+  }
+  function again(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+
+  // ---------- pieces ----------
+  function finishPiece(p, fact) {
+    p.id = nextId++;
+    p.rows = 1 + Math.max.apply(null, p.cells.map(function (x) { return x[0]; }));
+    p.cols = 1 + Math.max.apply(null, p.cells.map(function (x) { return x[1]; }));
+    if (!p.colors) p.color = pick(COLORS);
+    p.fact = fact;
+    p.rkey = game.factKey(fact);
+    p.unlocked = false; p.tries = 0;
+    return p;
+  }
+  function buildPiece() {
+    var rv = Array.from(review.values());
+    var fact = (rv.length && Math.random() < 0.35) ? pick(rv) : game.newFact();
+    return finishPiece(game.build(fact), fact);
+  }
+  function pieceKey(p) { return p.rkey + '|' + p.op; }
+  function makePiece(others) {
+    var keys = others.filter(Boolean).map(pieceKey);
+    var fallback = null;
+    for (var i = 0; i < 40; i++) {
+      var p = buildPiece();
+      if (keys.indexOf(pieceKey(p)) >= 0) continue;
+      if (fitsAnywhere(p)) return p;
+      fallback = fallback || p;
+    }
+    return fallback || buildPiece();
+  }
+  function colorOf(p, i) { return p.colors ? p.colors[i] : p.color; }
+  function leftSide(p) { return game.left(p); }
+  function fullFact(p) { return leftSide(p) + ' = ' + p.answer; }
+
+  // ---------- board logic ----------
+  function canPlace(p, r0, c0) {
+    for (var i = 0; i < p.cells.length; i++) {
+      var r = r0 + p.cells[i][0], c = c0 + p.cells[i][1];
+      if (r < 0 || c < 0 || r >= N || c >= N || grid[r][c]) return false;
+    }
+    return true;
+  }
+  function fitsAnywhere(p) {
+    for (var r = 0; r <= N - p.rows; r++) for (var c = 0; c <= N - p.cols; c++) if (canPlace(p, r, c)) return true;
+    return false;
+  }
+  function fullLines(g) {
+    var rows = [], cols = [], i, j, ok;
+    for (i = 0; i < N; i++) { ok = true; for (j = 0; j < N; j++) if (!g[i][j]) { ok = false; break; } if (ok) rows.push(i); }
+    for (j = 0; j < N; j++) { ok = true; for (i = 0; i < N; i++) if (!g[i][j]) { ok = false; break; } if (ok) cols.push(j); }
+    return { rows: rows, cols: cols };
+  }
+
+  // ---------- rendering ----------
+  var boardEl = $('board'), trayEl = $('tray'), cellEls = [];
+  (function () {
+    for (var i = 0; i < N * N; i++) { var d = document.createElement('div'); d.className = 'cell'; boardEl.appendChild(d); cellEls.push(d); }
+  })();
+
+  function renderBoard() {
+    for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) {
+      var el = cellEls[r * N + c], v = grid[r][c];
+      el.className = v ? 'cell filled' : 'cell';
+      if (v) el.style.setProperty('--c', v); else el.style.removeProperty('--c');
+    }
+  }
+  // Dot patterns for 1 to 9, as positions in a 3 by 3 grid.
+  var PIPS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8], [0, 2, 3, 4, 5, 6, 8], [0, 1, 2, 3, 5, 6, 7, 8], [0, 1, 2, 3, 4, 5, 6, 7, 8]];
+  function pieceEl(p, size, showAnswer, pips) {
+    var el = document.createElement('div');
+    el.className = 'piece';
+    el.style.width = p.cols * size + 'px';
+    el.style.height = p.rows * size + 'px';
+    p.cells.forEach(function (rc, i) {
+      var d = document.createElement('div');
+      d.className = game.crossed(p, i, showAnswer) ? 'pc x' : 'pc';
+      d.style.cssText = 'left:' + rc[1] * size + 'px;top:' + rc[0] * size + 'px;width:' + size + 'px;height:' + size + 'px;--c:' + colorOf(p, i);
+      var lab = game.label(p, i, showAnswer);
+      if (lab !== '') {
+        if (pips && typeof lab === 'number' && lab >= 1 && lab <= 9 && size >= 44) {
+          var g = document.createElement('div');
+          g.className = 'pips';
+          for (var k = 0; k < 9; k++) {
+            var dot = document.createElement('b');
+            if (PIPS[lab].indexOf(k) < 0) dot.className = 'off';
+            g.appendChild(dot);
+          }
+          d.appendChild(g);
+        } else {
+          var t = document.createElement('i');
+          t.textContent = lab;
+          t.style.fontSize = Math.max(9, Math.round(size * (String(lab).length > 1 ? 0.46 : 0.55))) + 'px';
+          d.appendChild(t);
+        }
+      }
+      el.appendChild(d);
+    });
+    return el;
+  }
+  function renderTray(justIdx) {
+    trayEl.innerHTML = '';
+    var slotW = (trayEl.clientWidth - 20) / 3;
+    tray.forEach(function (p, i) {
+      var slot = document.createElement('div');
+      slot.className = 'slot ' + (!p ? 'empty' : p.unlocked ? 'ready' : 'locked');
+      slot.dataset.i = i;
+      if (i === justIdx) slot.classList.add('just');
+      if (p) {
+        var size = Math.max(8, Math.min(26, Math.floor((slotW - 14) / p.cols), Math.floor(86 / p.rows)));
+        var stage = document.createElement('div');
+        stage.className = 'stage';
+        stage.appendChild(pieceEl(p, size, p.unlocked));
+        var eq = document.createElement('div');
+        eq.className = 'eq';
+        eq.textContent = p.unlocked ? fullFact(p) : leftSide(p) + ' = ?';
+        if (eq.textContent.length > 10) eq.classList.add('long');
+        slot.appendChild(stage); slot.appendChild(eq);
+        slot.setAttribute('role', 'button');
+        slot.setAttribute('aria-label', p.unlocked ? 'Solved block, ' + fullFact(p) + '. Drag it onto the grid.' : 'Solve ' + leftSide(p));
+      }
+      trayEl.appendChild(slot);
+    });
+  }
+  function renderStats() {
+    $('score').textContent = score;
+    if (score > best) { best = score; save(); }
+    $('best').textContent = best;
+    $('streak').textContent = streak;
+    renderLevel();
+  }
+  function renderLevel() {
+    var bar = $('levelbar'), top = settings.level >= LEVELS.length;
+    bar.hidden = !settings.auto;
+    $('lv-name').textContent = 'Level ' + settings.level;
+    $('lv-fill').style.width = (top ? 100 : settings.progress / NEED * 100) + '%';
+    $('lv-count').textContent = top ? 'Top level' : settings.progress + ' / ' + NEED;
+  }
+  function levelUp() {
+    var L = LEVELS[settings.level - 1];
+    toast('Level ' + settings.level + '!<small>New: ' + L.note + '</small>', true);
+    sfx.level();
+    flash('166,124,255');
+    var b = boardEl.getBoundingClientRect();
+    sparks(b.left + b.width / 2, b.top + b.height * 0.4, 50, COLORS, 220);
+  }
+  function toast(html, long) {
+    var t = $('toast');
+    t.innerHTML = html;
+    t.classList.toggle('long', !!long);
+    t.classList.remove('show'); void t.offsetWidth; t.classList.add('show');
+  }
+  function layout() {
+    var app = $('app');
+    var w = Math.min(app.clientWidth, 560) - 32;
+    var used = document.querySelector('header').offsetHeight + trayEl.offsetHeight + $('tip').offsetHeight + 60
+      + (settings.auto ? $('levelbar').offsetHeight + 10 : 0);
+    var size = Math.max(200, Math.min(w, window.innerHeight - used));
+    cellPx = Math.floor(size / N);
+    document.documentElement.style.setProperty('--cell', cellPx + 'px');
+  }
+
+  // ---------- game flow ----------
+  function newGame() {
+    grid = []; for (var r = 0; r < N; r++) { grid.push([]); for (var c = 0; c < N; c++) grid[r].push(null); }
+    tray = [null, null, null];
+    score = 0; streak = 0; solved = 0; firstTry = 0; busy = false; over = false;
+    sessionMissed.clear();
+    refill();
+    renderBoard(); renderTray(); renderStats();
+    $('o-overlay').classList.remove('open');
+  }
+  function refill() {
+    for (var i = 0; i < 3; i++) if (!tray[i]) tray[i] = makePiece(tray);
+  }
+  function place(i, r0, c0) {
+    var p = tray[i];
+    p.cells.forEach(function (rc, k) { grid[r0 + rc[0]][c0 + rc[1]] = colorOf(p, k); });
+    score += p.cells.length;
+    tray[i] = null;
+    var fl = fullLines(grid), lines = fl.rows.length + fl.cols.length;
+    renderBoard(); renderTray();
+    if (lines) {
+      var bonus = 20 * lines * lines;
+      score += bonus;
+      toast((lines > 1 ? lines + ' lines! ' : 'Line cleared! ') + '+' + bonus);
+      busy = true;
+      sfx.clear(lines);
+      flash('255,205,40');
+      if (!calm) again(boardEl, 'shake');
+      var kill = [];
+      fl.rows.forEach(function (r) { for (var c = 0; c < N; c++) kill.push([r, c]); });
+      fl.cols.forEach(function (c) { for (var r = 0; r < N; r++) kill.push([r, c]); });
+      kill.forEach(function (rc) {
+        var el = cellEls[rc[0] * N + rc[1]], b = el.getBoundingClientRect();
+        el.classList.add('clearing');
+        sparks(b.left + b.width / 2, b.top + b.height / 2, 2, [grid[rc[0]][rc[1]], '#ffd84a', '#ffffff'], 70);
+      });
+      setTimeout(function () {
+        kill.forEach(function (rc) { grid[rc[0]][rc[1]] = null; });
+        busy = false;
+        renderBoard(); afterMove();
+      }, 500);
+    } else { sfx.place(); afterMove(); }
+    renderStats();
+  }
+  function afterMove() {
+    if (tray.every(function (p) { return !p; })) refill();
+    renderTray();
+    if (!tray.some(function (p) { return p && fitsAnywhere(p); })) gameOver();
+  }
+  function gameOver() {
+    over = true;
+    sfx.over();
+    renderStats();
+    $('over-score').textContent = score;
+    $('over-stats').textContent = solved
+      ? 'You solved ' + solved + (solved === 1 ? ' block, ' : ' blocks, ') + firstTry + ' on the first try.'
+      : 'Solve a block to place it on the grid.';
+    var miss = Array.from(sessionMissed.values());
+    $('over-practice').innerHTML = miss.length
+      ? 'Ones to practise: ' + miss.slice(0, 8).map(function (t) { return '<b>' + t + '</b>'; }).join(', ')
+      : (solved ? 'Every answer right the first time!' : '');
+    setTimeout(function () { $('o-overlay').classList.add('open'); }, 500);
+  }
+
+  // ---------- dragging ----------
+  var drag = null;
+  trayEl.addEventListener('pointerdown', function (e) {
+    var slot = e.target.closest('.slot');
+    if (!slot || busy || over || drag) return;
+    var i = +slot.dataset.i, p = tray[i];
+    if (!p) return;
+    e.preventDefault();
+    if (!p.unlocked) { openQuestion(i); return; }
+    var ghost = pieceEl(p, cellPx, true);
+    ghost.id = 'ghost';
+    document.body.appendChild(ghost);
+    slot.classList.add('dragging');
+    sfx.pick();
+    drag = { i: i, p: p, ghost: ghost, slot: slot, target: null, pid: e.pointerId };
+    moveDrag(e);
+  });
+  function moveDrag(e) {
+    if (!drag || e.pointerId !== drag.pid) return;
+    var p = drag.p, gw = p.cols * cellPx, gh = p.rows * cellPx;
+    var x = e.clientX - gw / 2;
+    // On touch, float the block above the finger so she can see where it lands.
+    var y = e.pointerType === 'mouse' ? e.clientY - gh / 2 : e.clientY - gh - 44;
+    drag.ghost.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+    var br = boardEl.getBoundingClientRect();
+    var c0 = Math.round((x - br.left) / cellPx), r0 = Math.round((y - br.top) / cellPx);
+    renderBoard();
+    if (canPlace(p, r0, c0)) {
+      drag.target = [r0, c0];
+      var g = grid.map(function (row) { return row.slice(); });
+      p.cells.forEach(function (rc, k) {
+        g[r0 + rc[0]][c0 + rc[1]] = colorOf(p, k);
+        var el = cellEls[(r0 + rc[0]) * N + c0 + rc[1]];
+        el.classList.add('preview'); el.style.setProperty('--c', colorOf(p, k));
+      });
+      var fl = fullLines(g);
+      fl.rows.forEach(function (r) { for (var c = 0; c < N; c++) cellEls[r * N + c].classList.add('glow'); });
+      fl.cols.forEach(function (c) { for (var r = 0; r < N; r++) cellEls[r * N + c].classList.add('glow'); });
+    } else drag.target = null;
+  }
+  function endDrag(e) {
+    if (!drag || e.pointerId !== drag.pid) return;
+    var d = drag; drag = null;
+    d.ghost.remove();
+    d.slot.classList.remove('dragging');
+    renderBoard();
+    if (d.target && e.type === 'pointerup') place(d.i, d.target[0], d.target[1]);
+  }
+  window.addEventListener('pointermove', moveDrag);
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+
+  // ---------- question dialog ----------
+  var q = null;
+  (function buildPad() {
+    var pad = $('pad');
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'go'].forEach(function (k) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.dataset.k = k;
+      b.textContent = k === 'del' ? '⌫' : k === 'go' ? 'Check' : k;
+      if (k === 'go') b.className = 'go';
+      if (k === 'del') b.setAttribute('aria-label', 'Delete');
+      pad.appendChild(b);
+    });
+    pad.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (b) press(b.dataset.k);
+    });
+  })();
+  function openQuestion(i) {
+    var p = tray[i];
+    q = { i: i, p: p, input: '', done: false };
+    // Number blocks get big dotted cells, unless a number is too big to show as dots.
+    var pips = !!game.pips && p.kind === 'parts' && p.labels.every(function (v) { return v === null || v <= 9; });
+    var size = Math.min(pips ? 62 : 34, Math.floor(250 / p.cols), Math.floor(140 / p.rows));
+    var stage = $('q-stage'); stage.innerHTML = ''; stage.appendChild(pieceEl(p, size, false, pips));
+    $('q-words').textContent = game.words(p);
+    $('q-left').textContent = leftSide(p);
+    $('q-eq').classList.toggle('long', leftSide(p).length > 7);
+    $('q-hint').innerHTML = p.tries ? game.hint(p) : '';
+    $('q-ans').className = '';
+    showInput();
+    $('q-overlay').classList.add('open');
+  }
+  function showInput() { $('q-ans').textContent = q.input || '?'; }
+  function closeQuestion() { $('q-overlay').classList.remove('open'); q = null; }
+  function press(k) {
+    if (!q || q.done) return;
+    var ans = $('q-ans');
+    ans.classList.remove('wrong');
+    if (k === 'del') q.input = q.input.slice(0, -1);
+    else if (k === 'go') { check(); return; }
+    else if (q.input.length < 3) q.input += k;
+    showInput();
+  }
+  function check() {
+    if (!q.input) return;
+    var p = q.p, ans = $('q-ans');
+    if (+q.input === p.answer) {
+      q.done = true;
+      p.unlocked = true;
+      solved++;
+      var wentUp = false;
+      if (p.tries === 0) {
+        firstTry++; streak++; score += 10; review.delete(p.rkey);
+        if (settings.auto && settings.level < LEVELS.length) {
+          settings.progress++;
+          if (settings.progress >= NEED) { settings.level++; settings.progress = 0; wentUp = true; }
+          save();
+        }
+      }
+      else { streak = 0; score += 3; }
+      ans.classList.add('right');
+      sfx.correct(streak >= 3);
+      flash('47,191,152');
+      var ab = ans.getBoundingClientRect();
+      sparks(ab.left + ab.width / 2, ab.top + ab.height / 2, 28, COLORS, 170);
+      if (!calm) again(document.querySelector('#q-overlay .card'), 'win');
+      $('q-hint').innerHTML = '<b style="color:var(--good)">' + pick(['Yes!', 'You got it!', 'Correct!', 'Nice one!']) + '</b>&nbsp;' + fullFact(p);
+      renderStats();
+      var idx = q.i;
+      setTimeout(function () { closeQuestion(); renderTray(idx); if (wentUp) levelUp(); }, 900);
+    } else {
+      p.tries++;
+      streak = 0;
+      sfx.wrong();
+      // A miss takes one step back, so moving up means she really knows them.
+      if (settings.auto && settings.progress > 0) { settings.progress--; save(); }
+      review.set(p.rkey, p.fact); sessionMissed.set(p.rkey, game.missText(p));
+      q.input = '';
+      void ans.offsetWidth; ans.classList.add('wrong');
+      showInput();
+      $('q-hint').innerHTML = p.tries >= 3
+        ? 'The answer is <b>' + p.answer + '</b>. Type it in to unlock the block.'
+        : 'Not quite. ' + game.hint(p);
+      renderStats();
+    }
+  }
+  $('q-hint-btn').addEventListener('click', function () { if (q && !q.done) $('q-hint').innerHTML = game.hint(q.p); });
+  $('q-close').addEventListener('click', closeQuestion);
+  $('q-overlay').addEventListener('pointerdown', function (e) { if (e.target === this) closeQuestion(); });
+  window.addEventListener('keydown', function (e) {
+    if (!q) return;
+    if (/^[0-9]$/.test(e.key)) press(e.key);
+    else if (e.key === 'Backspace') press('del');
+    else if (e.key === 'Enter') { e.preventDefault(); press('go'); }
+    else if (e.key === 'Escape') closeQuestion();
+  });
+
+  // ---------- settings dialog ----------
+  (function buildSettings() {
+    var box = $('s-opts');
+    $('s-opt-label').textContent = game.optLabel;
+    game.buildOptions(box);
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest('.tog'); if (!b) return;
+      game.clickOption(+b.dataset.v); paintSettings();
+    });
+    game.modes.forEach(function (m) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'tog'; b.dataset.mode = m[0]; b.textContent = m[1];
+      $('s-mode').appendChild(b);
+    });
+    $('s-mode').addEventListener('click', function (e) {
+      var b = e.target.closest('.tog'); if (!b) return;
+      settings.mode = b.dataset.mode; paintSettings();
+    });
+  })();
+  function paintSettings() {
+    Array.prototype.forEach.call($('s-how').children, function (b) {
+      b.setAttribute('aria-pressed', (b.dataset.auto === '1') === settings.auto);
+    });
+    $('s-auto-box').hidden = !settings.auto;
+    $('s-custom-box').hidden = settings.auto;
+    $('s-level').textContent = 'Level ' + settings.level + ' of ' + LEVELS.length;
+    $('s-level-desc').textContent = game.describe(LEVELS[settings.level - 1])
+      + '. You move up after ' + NEED + ' right on the first try.';
+    Array.prototype.forEach.call($('s-opts').children, function (b) {
+      b.setAttribute('aria-pressed', game.optionOn(+b.dataset.v));
+    });
+    Array.prototype.forEach.call($('s-mode').children, function (b) {
+      b.setAttribute('aria-pressed', b.dataset.mode === settings.mode);
+    });
+  }
+  $('s-how').addEventListener('click', function (e) {
+    var b = e.target.closest('.tog'); if (!b) return;
+    settings.auto = b.dataset.auto === '1'; paintSettings();
+  });
+  function stepLevel(d) {
+    var n = Math.max(1, Math.min(LEVELS.length, settings.level + d));
+    if (n !== settings.level) { settings.level = n; settings.progress = 0; paintSettings(); }
+  }
+  $('lv-down').addEventListener('click', function () { stepLevel(-1); });
+  $('lv-up').addEventListener('click', function () { stepLevel(1); });
+  $('btn-settings').addEventListener('click', function () { paintSettings(); $('s-overlay').classList.add('open'); });
+  $('s-done').addEventListener('click', function () {
+    save();
+    review.clear();
+    // Swap any block she has not solved yet for one that matches the new choices.
+    for (var i = 0; i < 3; i++) if (tray[i] && !tray[i].unlocked) { tray[i] = null; tray[i] = makePiece(tray); }
+    $('s-overlay').classList.remove('open');
+    renderLevel(); layout(); renderTray();
+    if (!over && !tray.some(function (p) { return p && fitsAnywhere(p); })) gameOver();
+  });
+
+  function paintSound() {
+    $('btn-sound').textContent = soundOn ? 'Sound on' : 'Sound off';
+    $('btn-sound').setAttribute('aria-pressed', soundOn);
+  }
+  $('btn-sound').addEventListener('click', function () {
+    soundOn = !soundOn; save(); paintSound();
+    if (soundOn) sfx.pick();
+  });
+  paintSound();
+  $('btn-new').addEventListener('click', newGame);
+  $('o-again').addEventListener('click', newGame);
+  window.addEventListener('resize', function () { layout(); renderTray(); });
+  // Browsers only allow sound after a tap, so wake the audio on the first one.
+  window.addEventListener('pointerdown', audio, true);
+
+  // ---------- start ----------
+  grid = []; for (var r = 0; r < N; r++) { grid.push([]); for (var c = 0; c < N; c++) grid[r].push(null); }
+  tray = [null, null, null];
+  renderTray();
+  renderLevel();
+  layout();
+  newGame();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { layout(); renderTray(); });
+})();
+</script>
+</body>
+</html>

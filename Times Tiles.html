@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-game="times">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
@@ -143,6 +143,12 @@ h1 span { color: var(--accent); }
   color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.3); line-height: 1;
 }
 
+.pc.x::after { opacity: .3; }
+.pc.x i { color: var(--ink); text-shadow: none; opacity: .75; }
+.pips { position: relative; z-index: 1; width: 64%; height: 64%; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); gap: 9%; }
+.pips b { border-radius: 50%; background: #fff; box-shadow: 0 1px 0 rgba(0,0,0,.3); }
+.pips b.off { visibility: hidden; }
+
 /* Tray */
 #tray { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .slot {
@@ -160,6 +166,7 @@ h1 span { color: var(--accent); }
   font-family: var(--font-display); font-weight: 800; font-size: 17px; line-height: 1;
   padding: 4px 10px 3px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums;
 }
+.eq.long { font-size: 13px; padding: 4px 7px 3px; }
 .slot.locked .eq { background: var(--accent); color: #fff; }
 .slot.ready .eq { color: var(--good); }
 #tip { margin: 0; font-size: 13px; color: var(--ink-soft); text-align: center; }
@@ -214,6 +221,8 @@ h1 span { color: var(--accent); }
 .tog[aria-pressed="true"] { background: var(--ink); color: #fff; }
 .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; width: 100%; }
 .seg .tog { font-size: 15px; }
+.seg.four { grid-template-columns: repeat(4, 1fr); }
+#q-eq.long { font-size: 26px; }
 .seg.two { grid-template-columns: repeat(2, 1fr); }
 .seg.two .tog { height: auto; min-height: 42px; padding: 4px 6px; line-height: 1.15; }
 .box { display: flex; flex-direction: column; align-items: center; gap: 10px; width: 100%; }
@@ -234,7 +243,7 @@ h1 span { color: var(--accent); }
 <body>
 <div id="app">
   <header>
-    <h1>Times <span>Tiles</span></h1>
+    <h1 id="title">Times <span>Tiles</span></h1>
     <div class="stats">
       <div class="stat"><small>Score</small><b id="score">0</b></div>
       <div class="stat"><small>Best</small><b id="best">0</b></div>
@@ -295,14 +304,10 @@ h1 span { color: var(--accent); }
       <p id="s-level-desc"></p>
     </div>
     <div class="box" id="s-custom-box">
-      <span class="label">Times tables</span>
-      <div class="tables" id="s-tables"></div>
+      <span class="label" id="s-opt-label"></span>
+      <div id="s-opts"></div>
       <span class="label">Questions</span>
-      <div class="seg" id="s-mode">
-        <button class="tog" type="button" data-mode="mul">× only</button>
-        <button class="tog" type="button" data-mode="div">÷ only</button>
-        <button class="tog" type="button" data-mode="both">× and ÷</button>
-      </div>
+      <div class="seg" id="s-mode"></div>
     </div>
     <button class="big-btn" id="s-done" type="button">Done</button>
   </div>
@@ -324,7 +329,7 @@ h1 span { color: var(--accent); }
   'use strict';
   var N = 10;
   var COLORS = ['#ff7a59', '#f2ae12', '#2fbf98', '#4c9dff', '#a67cff', '#ff6fae'];
-  // Shapes for "equal groups" blocks, keyed by how many cells they have.
+  // Block shapes, keyed by how many cells they have.
   var SHAPES = {
     1: ['X'],
     2: ['XX'],
@@ -339,41 +344,312 @@ h1 span { color: var(--accent); }
     11: ['XXXX/XXXX/XXX.'],
     12: ['XXXX/XXXX/XXXX']
   };
-  var STORE = 'timesTiles.v1';
+  var NEED = 10; // right-first-try answers needed to move up a level
 
   var $ = function (id) { return document.getElementById(id); };
   var rand = function (n) { return Math.floor(Math.random() * n); };
+  var randInt = function (lo, hi) { return lo + rand(hi - lo + 1); };
   var pick = function (a) { return a[rand(a.length)]; };
+  var settings;
+
+  // ---------- shapes ----------
+  function normalize(cells) {
+    var mr = Math.min.apply(null, cells.map(function (x) { return x[0]; }));
+    var mc = Math.min.apply(null, cells.map(function (x) { return x[1]; }));
+    return cells.map(function (x) { return [x[0] - mr, x[1] - mc]; });
+  }
+  function parseShape(s) {
+    var cells = [];
+    s.split('/').forEach(function (line, r) {
+      line.split('').forEach(function (ch, c) { if (ch === 'X') cells.push([r, c]); });
+    });
+    return cells;
+  }
+  function rotate(cells) { return normalize(cells.map(function (x) { return [x[1], -x[0]]; })); }
+  function flip(cells) { return normalize(cells.map(function (x) { return [x[0], -x[1]]; })); }
+  // A random shape with n cells, turned a random way, cells listed in reading order.
+  function shapeCells(n) {
+    var cells = parseShape(pick(SHAPES[n]));
+    for (var t = rand(4); t > 0; t--) cells = rotate(cells);
+    if (Math.random() < 0.5) cells = flip(cells);
+    return cells.sort(function (p, q) { return p[0] - q[0] || p[1] - q[1]; });
+  }
+  function someColors(n) {
+    var pool = COLORS.slice(), out = [];
+    while (out.length < n) out.push(pool.splice(rand(pool.length), 1)[0]);
+    return out;
+  }
+
+  // =====================================================================
+  // Game 1: multiplying and dividing
+  // =====================================================================
+  var TIMES = {
+    name: ['Times', 'Tiles'],
+    store: 'timesTiles.v1',
+    defaults: { tables: [2, 3, 4, 5, 10], mode: 'both' },
+    modes: [['mul', '× only'], ['div', '÷ only'], ['both', '× and ÷']],
+    optLabel: 'Times tables',
+    // Each level adds one new thing. "fresh" tables come up more often so the new facts get practice.
+    levels: [
+      { tables: [2, 5, 10], mode: 'mul', fresh: [], note: 'the ×2, ×5 and ×10 tables' },
+      { tables: [2, 3, 4, 5, 10], mode: 'mul', fresh: [3, 4], note: 'the ×3 and ×4 tables' },
+      { tables: [2, 3, 4, 5, 10], mode: 'both', fresh: [], note: 'division' },
+      { tables: [2, 3, 4, 5, 6, 10], mode: 'both', fresh: [6], note: 'the ×6 table' },
+      { tables: [2, 3, 4, 5, 6, 9, 10], mode: 'both', fresh: [9], note: 'the ×9 table' },
+      { tables: [2, 3, 4, 5, 6, 7, 9, 10], mode: 'both', fresh: [7], note: 'the ×7 table' },
+      { tables: [2, 3, 4, 5, 6, 7, 8, 9, 10], mode: 'both', fresh: [8], note: 'the ×8 table' },
+      { tables: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11], mode: 'both', fresh: [11], note: 'the ×11 table' },
+      { tables: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], mode: 'both', fresh: [12], note: 'the ×12 table' },
+      { tables: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], mode: 'both', fresh: [6, 7, 8, 9, 11, 12], max: 12, note: 'numbers up to 12 × 12' }
+    ],
+    describe: function (L) {
+      return L.tables.map(function (t) { return '×' + t; }).join(' ')
+        + (L.mode === 'both' ? ', multiplying and dividing' : ', multiplying only')
+        + (L.max ? ', numbers up to 12' : '');
+    },
+    rules: function () {
+      if (settings.auto) {
+        var L = this.levels[settings.level - 1];
+        return { tables: L.tables, mode: L.mode, fresh: L.fresh, max: L.max || 10 };
+      }
+      return { tables: settings.tables, mode: settings.mode, fresh: [], max: 10 };
+    },
+    newFact: function () {
+      var R = this.rules();
+      var table = (R.fresh.length && Math.random() < 0.5) ? pick(R.fresh) : pick(R.tables);
+      return { a: table, b: 2 + rand(R.max - 1) };
+    },
+    factKey: function (f) { return Math.min(f.a, f.b) + 'x' + Math.max(f.a, f.b); },
+    build: function (f) {
+      var a = f.a, b = f.b, t;
+      if (Math.random() < 0.5) { t = a; a = b; b = t; }
+      var mode = this.rules().mode;
+      var op = mode === 'both' ? (Math.random() < 0.5 ? 'mul' : 'div') : mode;
+      var kind, cells = [];
+      if (a * b <= 16 && Math.max(a, b) <= 8 && Math.random() < 0.65) {
+        // Array: a rows of b squares.
+        kind = 'array';
+        for (var r = 0; r < a; r++) for (var c = 0; c < b; c++) cells.push([r, c]);
+      } else {
+        // Equal groups: a blocks with b in each.
+        kind = 'group';
+        var n = Math.min(a, b), k = Math.max(a, b);
+        a = n; b = k;
+        cells = shapeCells(n);
+      }
+      return { kind: kind, cells: cells, a: a, b: b, total: a * b, op: op, answer: op === 'mul' ? a * b : b };
+    },
+    left: function (p) { return p.op === 'mul' ? p.a + ' × ' + p.b : p.total + ' ÷ ' + p.a; },
+    label: function (p, i, show) {
+      if (p.kind !== 'group') return '';
+      return (p.op === 'div' && !show) ? '?' : p.b;
+    },
+    crossed: function () { return false; },
+    missText: function (p) { return Math.min(p.a, p.b) + ' × ' + Math.max(p.a, p.b) + ' = ' + p.total; },
+    words: function (p) {
+      if (p.kind === 'array') {
+        return p.op === 'mul'
+          ? p.a + (p.a === 1 ? ' row of ' : ' rows of ') + p.b + '. How many squares?'
+          : p.total + ' squares in ' + p.a + (p.a === 1 ? ' row' : ' rows') + '. How many in each row?';
+      }
+      return p.op === 'mul'
+        ? p.a + (p.a === 1 ? ' block with ' : ' blocks with ') + p.b + ' in each. How many altogether?'
+        : p.total + ' shared equally between ' + p.a + (p.a === 1 ? ' block' : ' blocks') + '. How many in each?';
+    },
+    hint: function (p) {
+      var seq = [], i;
+      if (p.op === 'mul') {
+        for (i = 1; i < p.a; i++) seq.push(p.b * i);
+        seq.push('<b>?</b>');
+        return 'Count by ' + p.b + 's, ' + p.a + (p.a === 1 ? ' time: ' : ' times: ') + seq.join(', ');
+      }
+      for (i = 1; i <= p.b; i++) seq.push(p.a * i);
+      return 'Count by ' + p.a + 's up to ' + p.total + ': ' + seq.join(', ') + '. <b>How many numbers is that?</b>';
+    },
+    buildOptions: function (box) {
+      box.className = 'tables';
+      for (var t = 1; t <= 12; t++) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'tog'; b.dataset.v = t; b.textContent = '×' + t;
+        box.appendChild(b);
+      }
+    },
+    clickOption: function (v) {
+      var idx = settings.tables.indexOf(v);
+      if (idx >= 0) { if (settings.tables.length > 1) settings.tables.splice(idx, 1); }
+      else settings.tables.push(v);
+    },
+    optionOn: function (v) { return settings.tables.indexOf(v) >= 0; }
+  };
+
+  // =====================================================================
+  // Game 2: adding and taking away
+  // =====================================================================
+  var SUMS = {
+    name: ['Sum', 'Tiles'],
+    store: 'sumTiles.v1',
+    defaults: { top: 10, mode: 'both' },
+    modes: [['add', '+ only'], ['sub', '− only'], ['both', '+ and −']],
+    optLabel: 'Numbers up to',
+    pips: true,
+    levels: [
+      { addTop: 5, subTop: 0, note: 'adding up to 5' },
+      { addTop: 10, subTop: 0, note: 'adding up to 10' },
+      { addTop: 10, subTop: 10, note: 'taking away' },
+      { addTop: 20, subTop: 10, note: 'adding up to 20' },
+      { addTop: 20, subTop: 20, note: 'taking away from numbers up to 20' },
+      { addTop: 20, subTop: 20, three: true, note: 'adding three numbers' },
+      { addTop: 100, subTop: 20, three: true, note: 'adding two-digit numbers' },
+      { addTop: 100, subTop: 100, three: true, note: 'taking away two-digit numbers' },
+      { addTop: 100, subTop: 100, three: true, carry: true, note: 'adding with carrying' }
+    ],
+    describe: function (L) {
+      return 'Adding up to ' + L.addTop
+        + (L.subTop ? ', taking away up to ' + L.subTop : '')
+        + (L.three ? ', three numbers at once' : '')
+        + (L.carry ? ', with carrying' : '');
+    },
+    rules: function () {
+      if (settings.auto) return this.levels[settings.level - 1];
+      return {
+        addTop: settings.mode !== 'sub' ? settings.top : 0,
+        subTop: settings.mode !== 'add' ? settings.top : 0,
+        three: false, carry: settings.top === 100
+      };
+    },
+    newFact: function () {
+      var R = this.rules(), a, b, c, tries = 0;
+      var op = !R.subTop ? 'add' : !R.addTop ? 'sub' : (Math.random() < 0.5 ? 'add' : 'sub');
+      var top = op === 'add' ? R.addTop : R.subTop;
+      if (op === 'add' && R.three && Math.random() < 0.35) {
+        do { a = randInt(1, 9); b = randInt(1, 9); c = randInt(1, 9); } while (a + b + c > 20);
+        return { op: 'add', nums: [a, b, c] };
+      }
+      if (top === 100 && Math.random() < 0.65) {
+        if (op === 'add') {
+          do { a = randInt(10, 89); b = randInt(10, 89); }
+          while (a + b > 99 || (!R.carry && a % 10 + b % 10 > 9));
+          return { op: 'add', nums: [a, b] };
+        }
+        do { c = randInt(20, 99); b = randInt(10, c - 1); } while (c % 10 < b % 10);
+        return { op: 'sub', nums: [c, b] };
+      }
+      var lim = Math.min(top, 20), hi = Math.min(lim - 1, 10);
+      // At "up to 20", lean towards answers past 10, since those are the new ones.
+      do { a = randInt(1, hi); b = randInt(1, hi); tries++; }
+      while (a + b > lim || (lim === 20 && a + b <= 10 && tries < 30 && Math.random() < 0.6));
+      return op === 'add' ? { op: 'add', nums: [a, b] } : { op: 'sub', nums: [a + b, b] };
+    },
+    factKey: function (f) { return f.op + f.nums.join(','); },
+    build: function (f) {
+      var nums = f.nums, cols = someColors(3), cells, colors = [], labels = null, cross = null, kind, total, answer, i;
+      if (f.op === 'add') {
+        total = nums.reduce(function (s, n) { return s + n; }, 0);
+        answer = total;
+        if (nums.length === 2 && total <= 10 && Math.random() < 0.8) {
+          // Counting block: one square per thing, two colours for the two numbers.
+          kind = 'count';
+          cells = shapeCells(total);
+          for (i = 0; i < total; i++) colors.push(i < nums[0] ? cols[0] : cols[1]);
+        } else {
+          // Number block: one cell per number. Two-digit numbers split into tens and ones.
+          kind = 'parts';
+          labels = [];
+          nums.forEach(function (n, k) {
+            var bits = n > 20 ? [n - n % 10, n % 10].filter(Boolean) : [n];
+            bits.forEach(function (v) { labels.push(v); colors.push(cols[k]); });
+          });
+          cells = shapeCells(labels.length);
+        }
+      } else {
+        total = nums[0];
+        answer = nums[0] - nums[1];
+        if (total <= 10 && Math.random() < 0.8) {
+          // Counting block with some squares crossed out.
+          kind = 'count';
+          cells = shapeCells(total);
+          cross = [];
+          for (i = 0; i < total; i++) { colors.push(cols[0]); cross.push(i >= answer); }
+        } else {
+          // Two parts that make the whole; one part is missing.
+          kind = 'parts';
+          cells = shapeCells(2);
+          labels = [nums[1], null];
+          colors = [cols[0], cols[1]];
+        }
+      }
+      return { kind: kind, cells: cells, colors: colors, labels: labels, cross: cross, op: f.op, nums: nums, total: total, answer: answer };
+    },
+    left: function (p) { return p.op === 'add' ? p.nums.join(' + ') : p.nums[0] + ' − ' + p.nums[1]; },
+    label: function (p, i, show) {
+      if (p.kind === 'count') return (p.cross && p.cross[i] && !show) ? '✕' : '';
+      return p.labels[i] === null ? (show ? p.answer : '?') : p.labels[i];
+    },
+    crossed: function (p, i, show) { return !!(p.cross && p.cross[i] && !show); },
+    missText: function (p) { return this.left(p) + ' = ' + p.answer; },
+    words: function (p) {
+      if (p.kind === 'count') {
+        return p.op === 'add'
+          ? p.nums[0] + ' and ' + p.nums[1] + ' more. How many squares altogether?'
+          : p.nums[0] + ' squares, take away ' + p.nums[1] + '. How many are left?';
+      }
+      return p.op === 'add'
+        ? 'Add the numbers on the blocks.'
+        : 'The two blocks add up to ' + p.nums[0] + '. What is the missing number?';
+    },
+    hint: function (p) {
+      var n = p.nums, seq = [], i, a = n[0], b = n[1];
+      if (p.op === 'add') {
+        if (n.length === 3) return 'Add two first: ' + a + ' + ' + b + ' = ' + (a + b) + '. Then add ' + n[2] + '.';
+        if (a > 20 || b > 20) {
+          return 'Add the tens: ' + (a - a % 10) + ' + ' + (b - b % 10) + ' = ' + (a - a % 10 + b - b % 10)
+            + '. Add the ones: ' + a % 10 + ' + ' + b % 10 + ' = ' + (a % 10 + b % 10) + '. <b>Then add those two answers.</b>';
+        }
+        var big = Math.max(a, b), small = Math.min(a, b);
+        for (i = 1; i < small; i++) seq.push(big + i);
+        seq.push('<b>?</b>');
+        return 'Start at ' + big + ' and count on ' + small + ': ' + seq.join(', ');
+      }
+      if (a > 20) {
+        return 'Take away the tens: ' + (a - a % 10) + ' − ' + (b - b % 10) + ' = ' + (a - a % 10 - (b - b % 10))
+          + '. Take away the ones: ' + a % 10 + ' − ' + b % 10 + ' = ' + (a % 10 - b % 10) + '. <b>Then add those two answers.</b>';
+      }
+      for (i = 1; i < b; i++) seq.push(a - i);
+      seq.push('<b>?</b>');
+      return 'Start at ' + a + ' and count back ' + b + ': ' + seq.join(', ');
+    },
+    buildOptions: function (box) {
+      box.className = 'seg four';
+      [5, 10, 20, 100].forEach(function (t) {
+        var b = document.createElement('button');
+        b.type = 'button'; b.className = 'tog'; b.dataset.v = t; b.textContent = t;
+        box.appendChild(b);
+      });
+    },
+    clickOption: function (v) { settings.top = v; },
+    optionOn: function (v) { return settings.top === v; }
+  };
+
+  // Which game this file is. "Sum Tiles.html" is the same file with data-game="sums".
+  var game = document.documentElement.getAttribute('data-game') === 'sums' ? SUMS : TIMES;
+  var LEVELS = game.levels;
+  $('title').innerHTML = game.name[0] + ' <span>' + game.name[1] + '</span>';
 
   // ---------- saved settings ----------
-  // Each level adds one new thing. "fresh" tables come up more often so the new facts get practice.
-  var LEVELS = [
-    { tables: [2, 5, 10], mode: 'mul', fresh: [], note: 'the ×2, ×5 and ×10 tables' },
-    { tables: [2, 3, 4, 5, 10], mode: 'mul', fresh: [3, 4], note: 'the ×3 and ×4 tables' },
-    { tables: [2, 3, 4, 5, 10], mode: 'both', fresh: [], note: 'division' },
-    { tables: [2, 3, 4, 5, 6, 10], mode: 'both', fresh: [6], note: 'the ×6 table' },
-    { tables: [2, 3, 4, 5, 6, 9, 10], mode: 'both', fresh: [9], note: 'the ×9 table' },
-    { tables: [2, 3, 4, 5, 6, 7, 9, 10], mode: 'both', fresh: [7], note: 'the ×7 table' },
-    { tables: [2, 3, 4, 5, 6, 7, 8, 9, 10], mode: 'both', fresh: [8], note: 'the ×8 table' },
-    { tables: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11], mode: 'both', fresh: [11], note: 'the ×11 table' },
-    { tables: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], mode: 'both', fresh: [12], note: 'the ×12 table' },
-    { tables: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], mode: 'both', fresh: [6, 7, 8, 9, 11, 12], max: 12, note: 'numbers up to 12 × 12' }
-  ];
-  var NEED = 10; // right-first-try answers needed to move up a level
-  var settings = { tables: [2, 3, 4, 5, 10], mode: 'both', auto: true, level: 1, progress: 0 };
-  function rules() {
-    if (settings.auto) {
-      var L = LEVELS[settings.level - 1];
-      return { tables: L.tables, mode: L.mode, fresh: L.fresh, max: L.max || 10 };
-    }
-    return { tables: settings.tables, mode: settings.mode, fresh: [], max: 10 };
-  }
+  settings = { auto: true, level: 1, progress: 0 };
+  Object.keys(game.defaults).forEach(function (k) {
+    var v = game.defaults[k];
+    settings[k] = Array.isArray(v) ? v.slice() : v;
+  });
   var best = 0, soundOn = true;
   try {
-    var saved = JSON.parse(localStorage.getItem(STORE) || 'null');
+    var saved = JSON.parse(localStorage.getItem(game.store) || 'null');
     if (saved) {
-      if (Array.isArray(saved.tables) && saved.tables.length) settings.tables = saved.tables;
-      if (saved.mode) settings.mode = saved.mode;
+      Object.keys(game.defaults).forEach(function (k) {
+        var d = game.defaults[k], v = saved[k];
+        if (Array.isArray(d)) { if (Array.isArray(v) && v.length) settings[k] = v; }
+        else if (typeof v === typeof d) settings[k] = v;
+      });
       if (saved.auto === false) settings.auto = false;
       if (saved.level >= 1 && saved.level <= LEVELS.length) settings.level = Math.floor(saved.level);
       if (saved.progress > 0 && saved.progress < NEED) settings.progress = Math.floor(saved.progress);
@@ -382,7 +658,9 @@ h1 span { color: var(--accent); }
     }
   } catch (e) {}
   function save() {
-    try { localStorage.setItem(STORE, JSON.stringify({ tables: settings.tables, mode: settings.mode, auto: settings.auto, level: settings.level, progress: settings.progress, best: best, sound: soundOn })); } catch (e) {}
+    var out = { best: best, sound: soundOn };
+    Object.keys(settings).forEach(function (k) { out[k] = settings[k]; });
+    try { localStorage.setItem(game.store, JSON.stringify(out)); } catch (e) {}
   }
 
   // ---------- state ----------
@@ -393,45 +671,66 @@ h1 span { color: var(--accent); }
   var nextId = 1;
 
   // ---------- sound and effects ----------
-  var actx = null;
+  var actx = null, bus = null;
   var calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   function audio() {
     if (!soundOn) return null;
     try {
-      if (!actx) { var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; actx = new AC(); }
+      if (!actx) {
+        var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+        actx = new AC();
+        // Everything plays into one bus, with a soft echo for a bit of space.
+        bus = actx.createGain(); bus.gain.value = 0.8; bus.connect(actx.destination);
+        var delay = actx.createDelay(1), feedback = actx.createGain(), wet = actx.createGain(), damp = actx.createBiquadFilter();
+        delay.delayTime.value = 0.21; feedback.gain.value = 0.3; wet.gain.value = 0.32;
+        damp.type = 'lowpass'; damp.frequency.value = 2200;
+        bus.connect(delay); delay.connect(damp); damp.connect(feedback); feedback.connect(delay);
+        damp.connect(wet); wet.connect(actx.destination);
+      }
       if (actx.state === 'suspended') actx.resume();
       return actx;
     } catch (e) { return null; }
   }
-  function tone(freq, at, dur, type, vol, slideTo) {
+  // One synth note: two detuned saw waves and a sine underneath, through a low-pass filter
+  // that closes as the note fades. "soft" drops the saws for a rounder tone.
+  function tone(freq, at, dur, vol, slideTo, soft) {
     var a = audio(); if (!a) return;
     try {
-      var o = a.createOscillator(), g = a.createGain(), t = a.currentTime + at;
-      o.type = type || 'triangle';
-      o.frequency.setValueAtTime(freq, t);
-      if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(vol || 0.2, t + 0.015);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      o.connect(g); g.connect(a.destination);
-      o.start(t); o.stop(t + dur + 0.05);
+      var t = a.currentTime + at, end = t + dur;
+      var filter = a.createBiquadFilter(), amp = a.createGain();
+      filter.type = 'lowpass'; filter.Q.value = 4;
+      filter.frequency.setValueAtTime(Math.min(8000, freq * 6), t);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(250, freq * 1.2), end);
+      amp.gain.setValueAtTime(0.0001, t);
+      amp.gain.linearRampToValueAtTime((vol || 0.2) * 0.55, t + 0.035);
+      amp.gain.exponentialRampToValueAtTime(0.0001, end);
+      filter.connect(amp); amp.connect(bus);
+      var voices = soft ? [['sine', 0, 1], ['triangle', 5, 0.4]] : [['sawtooth', -8, 0.45], ['sawtooth', 8, 0.45], ['sine', 0, 0.8]];
+      voices.forEach(function (v) {
+        var o = a.createOscillator(), g = a.createGain();
+        o.type = v[0]; o.detune.value = v[1]; g.gain.value = v[2];
+        o.frequency.setValueAtTime(freq, t);
+        if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, end);
+        o.connect(g); g.connect(filter);
+        o.start(t); o.stop(end + 0.05);
+      });
     } catch (e) {}
   }
   var sfx = {
-    pick: function () { tone(620, 0, 0.06, 'triangle', 0.12); },
-    place: function () { tone(320, 0, 0.12, 'triangle', 0.22, 140); },
-    wrong: function () { tone(230, 0, 0.22, 'sine', 0.2, 150); },
+    pick: function () { tone(660, 0, 0.12, 0.12); },
+    place: function () { tone(220, 0, 0.28, 0.24, 110); },
+    wrong: function () { tone(196, 0, 0.4, 0.26, 147, true); },
     correct: function (hot) {
-      [523, 659, 784, 1047].forEach(function (f, i) { tone(f, i * 0.08, 0.24, 'triangle', 0.2); });
-      if (hot) tone(1319, 0.32, 0.3, 'triangle', 0.2);
+      [523, 659, 784, 1047].forEach(function (f, i) { tone(f, i * 0.09, 0.5, 0.18); });
+      if (hot) tone(1319, 0.36, 0.7, 0.18);
     },
     clear: function (lines) {
-      tone(300, 0, 0.4, 'sawtooth', 0.07, 1500);
-      [659, 784, 988, 1319].forEach(function (f, i) { tone(f, 0.12 + i * 0.07, 0.35, 'triangle', 0.2); });
-      if (lines > 1) [1568, 1976].forEach(function (f, i) { tone(f, 0.42 + i * 0.08, 0.4, 'triangle', 0.2); });
+      tone(220, 0, 0.6, 0.12, 1760);
+      [659, 784, 988, 1319].forEach(function (f, i) { tone(f, 0.14 + i * 0.07, 0.8, 0.16); });
+      if (lines > 1) [1568, 1976].forEach(function (f, i) { tone(f, 0.46 + i * 0.09, 0.9, 0.16); });
     },
-    level: function () { [523, 659, 784, 1047, 784, 1047, 1319, 1568].forEach(function (f, i) { tone(f, i * 0.09, 0.3, 'triangle', 0.2); }); },
-    over: function () { [392, 330, 262].forEach(function (f, i) { tone(f, i * 0.2, 0.35, 'triangle', 0.2); }); }
+    level: function () { [523, 659, 784, 1047, 784, 1047, 1319, 1568].forEach(function (f, i) { tone(f, i * 0.1, 0.6, 0.17); }); },
+    over: function () { [392, 330, 262].forEach(function (f, i) { tone(f, i * 0.24, 0.8, 0.2, null, true); }); }
   };
   function flash(rgb) {
     if (calm) return;
@@ -454,63 +753,23 @@ h1 span { color: var(--accent); }
   }
   function again(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
 
-  // ---------- shapes ----------
-  function normalize(cells) {
-    var mr = Math.min.apply(null, cells.map(function (x) { return x[0]; }));
-    var mc = Math.min.apply(null, cells.map(function (x) { return x[1]; }));
-    return cells.map(function (x) { return [x[0] - mr, x[1] - mc]; });
-  }
-  function parseShape(s) {
-    var cells = [];
-    s.split('/').forEach(function (line, r) {
-      line.split('').forEach(function (ch, c) { if (ch === 'X') cells.push([r, c]); });
-    });
-    return cells;
-  }
-  function rotate(cells) { return normalize(cells.map(function (x) { return [x[1], -x[0]]; })); }
-  function flip(cells) { return normalize(cells.map(function (x) { return [x[0], -x[1]]; })); }
-
-  // ---------- facts and pieces ----------
-  function factKey(a, b) { return Math.min(a, b) + 'x' + Math.max(a, b); }
-  function pickFact() {
-    var rv = Array.from(review.values());
-    var f;
-    if (rv.length && Math.random() < 0.35) f = pick(rv);
-    else {
-      var R = rules();
-      var table = (R.fresh.length && Math.random() < 0.5) ? pick(R.fresh) : pick(R.tables);
-      f = [table, 2 + rand(R.max - 1)];
-    }
-    return Math.random() < 0.5 ? [f[0], f[1]] : [f[1], f[0]];
+  // ---------- pieces ----------
+  function finishPiece(p, fact) {
+    p.id = nextId++;
+    p.rows = 1 + Math.max.apply(null, p.cells.map(function (x) { return x[0]; }));
+    p.cols = 1 + Math.max.apply(null, p.cells.map(function (x) { return x[1]; }));
+    if (!p.colors) p.color = pick(COLORS);
+    p.fact = fact;
+    p.rkey = game.factKey(fact);
+    p.unlocked = false; p.tries = 0;
+    return p;
   }
   function buildPiece() {
-    var f = pickFact(), a = f[0], b = f[1];
-    var mode = rules().mode;
-    var op = mode === 'both' ? (Math.random() < 0.5 ? 'mul' : 'div') : mode;
-    var kind, cells = [];
-    if (a * b <= 16 && Math.max(a, b) <= 8 && Math.random() < 0.65) {
-      // Array: a rows of b squares.
-      kind = 'array';
-      for (var r = 0; r < a; r++) for (var c = 0; c < b; c++) cells.push([r, c]);
-    } else {
-      // Equal groups: a blocks with b in each.
-      kind = 'group';
-      var n = Math.min(a, b), k = Math.max(a, b);
-      a = n; b = k;
-      cells = parseShape(pick(SHAPES[n]));
-      for (var t = rand(4); t > 0; t--) cells = rotate(cells);
-      if (Math.random() < 0.5) cells = flip(cells);
-    }
-    var rows = 1 + Math.max.apply(null, cells.map(function (x) { return x[0]; }));
-    var cols = 1 + Math.max.apply(null, cells.map(function (x) { return x[1]; }));
-    return {
-      id: nextId++, kind: kind, cells: cells, rows: rows, cols: cols,
-      a: a, b: b, total: a * b, op: op,
-      answer: op === 'mul' ? a * b : b,
-      color: pick(COLORS), unlocked: false, tries: 0
-    };
+    var rv = Array.from(review.values());
+    var fact = (rv.length && Math.random() < 0.35) ? pick(rv) : game.newFact();
+    return finishPiece(game.build(fact), fact);
   }
-  function pieceKey(p) { return factKey(p.a, p.b) + p.op; }
+  function pieceKey(p) { return p.rkey + '|' + p.op; }
   function makePiece(others) {
     var keys = others.filter(Boolean).map(pieceKey);
     var fallback = null;
@@ -522,7 +781,8 @@ h1 span { color: var(--accent); }
     }
     return fallback || buildPiece();
   }
-  function leftSide(p) { return p.op === 'mul' ? p.a + ' × ' + p.b : p.total + ' ÷ ' + p.a; }
+  function colorOf(p, i) { return p.colors ? p.colors[i] : p.color; }
+  function leftSide(p) { return game.left(p); }
   function fullFact(p) { return leftSide(p) + ' = ' + p.answer; }
 
   // ---------- board logic ----------
@@ -557,20 +817,34 @@ h1 span { color: var(--accent); }
       if (v) el.style.setProperty('--c', v); else el.style.removeProperty('--c');
     }
   }
-  function pieceEl(p, size, showAnswer) {
+  // Dot patterns for 1 to 9, as positions in a 3 by 3 grid.
+  var PIPS = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8], [0, 2, 3, 4, 5, 6, 8], [0, 1, 2, 3, 5, 6, 7, 8], [0, 1, 2, 3, 4, 5, 6, 7, 8]];
+  function pieceEl(p, size, showAnswer, pips) {
     var el = document.createElement('div');
     el.className = 'piece';
     el.style.width = p.cols * size + 'px';
     el.style.height = p.rows * size + 'px';
-    p.cells.forEach(function (rc) {
+    p.cells.forEach(function (rc, i) {
       var d = document.createElement('div');
-      d.className = 'pc';
-      d.style.cssText = 'left:' + rc[1] * size + 'px;top:' + rc[0] * size + 'px;width:' + size + 'px;height:' + size + 'px;--c:' + p.color;
-      if (p.kind === 'group') {
-        var t = document.createElement('i');
-        t.textContent = (p.op === 'div' && !showAnswer) ? '?' : p.b;
-        t.style.fontSize = Math.max(9, Math.round(size * 0.55)) + 'px';
-        d.appendChild(t);
+      d.className = game.crossed(p, i, showAnswer) ? 'pc x' : 'pc';
+      d.style.cssText = 'left:' + rc[1] * size + 'px;top:' + rc[0] * size + 'px;width:' + size + 'px;height:' + size + 'px;--c:' + colorOf(p, i);
+      var lab = game.label(p, i, showAnswer);
+      if (lab !== '') {
+        if (pips && typeof lab === 'number' && lab >= 1 && lab <= 9 && size >= 44) {
+          var g = document.createElement('div');
+          g.className = 'pips';
+          for (var k = 0; k < 9; k++) {
+            var dot = document.createElement('b');
+            if (PIPS[lab].indexOf(k) < 0) dot.className = 'off';
+            g.appendChild(dot);
+          }
+          d.appendChild(g);
+        } else {
+          var t = document.createElement('i');
+          t.textContent = lab;
+          t.style.fontSize = Math.max(9, Math.round(size * (String(lab).length > 1 ? 0.46 : 0.55))) + 'px';
+          d.appendChild(t);
+        }
       }
       el.appendChild(d);
     });
@@ -592,6 +866,7 @@ h1 span { color: var(--accent); }
         var eq = document.createElement('div');
         eq.className = 'eq';
         eq.textContent = p.unlocked ? fullFact(p) : leftSide(p) + ' = ?';
+        if (eq.textContent.length > 10) eq.classList.add('long');
         slot.appendChild(stage); slot.appendChild(eq);
         slot.setAttribute('role', 'button');
         slot.setAttribute('aria-label', p.unlocked ? 'Solved block, ' + fullFact(p) + '. Drag it onto the grid.' : 'Solve ' + leftSide(p));
@@ -652,7 +927,7 @@ h1 span { color: var(--accent); }
   }
   function place(i, r0, c0) {
     var p = tray[i];
-    p.cells.forEach(function (rc) { grid[r0 + rc[0]][c0 + rc[1]] = p.color; });
+    p.cells.forEach(function (rc, k) { grid[r0 + rc[0]][c0 + rc[1]] = colorOf(p, k); });
     score += p.cells.length;
     tray[i] = null;
     var fl = fullLines(grid), lines = fl.rows.length + fl.cols.length;
@@ -696,7 +971,7 @@ h1 span { color: var(--accent); }
       : 'Solve a block to place it on the grid.';
     var miss = Array.from(sessionMissed.values());
     $('over-practice').innerHTML = miss.length
-      ? 'Ones to practise: ' + miss.slice(0, 8).map(function (f) { return '<b>' + f[0] + ' × ' + f[1] + ' = ' + f[0] * f[1] + '</b>'; }).join(', ')
+      ? 'Ones to practise: ' + miss.slice(0, 8).map(function (t) { return '<b>' + t + '</b>'; }).join(', ')
       : (solved ? 'Every answer right the first time!' : '');
     setTimeout(function () { $('o-overlay').classList.add('open'); }, 500);
   }
@@ -731,10 +1006,10 @@ h1 span { color: var(--accent); }
     if (canPlace(p, r0, c0)) {
       drag.target = [r0, c0];
       var g = grid.map(function (row) { return row.slice(); });
-      p.cells.forEach(function (rc) {
-        g[r0 + rc[0]][c0 + rc[1]] = p.color;
+      p.cells.forEach(function (rc, k) {
+        g[r0 + rc[0]][c0 + rc[1]] = colorOf(p, k);
         var el = cellEls[(r0 + rc[0]) * N + c0 + rc[1]];
-        el.classList.add('preview'); el.style.setProperty('--c', p.color);
+        el.classList.add('preview'); el.style.setProperty('--c', colorOf(p, k));
       });
       var fl = fullLines(g);
       fl.rows.forEach(function (r) { for (var c = 0; c < N; c++) cellEls[r * N + c].classList.add('glow'); });
@@ -769,34 +1044,17 @@ h1 span { color: var(--accent); }
       var b = e.target.closest('button'); if (b) press(b.dataset.k);
     });
   })();
-  function words(p) {
-    if (p.kind === 'array') {
-      return p.op === 'mul'
-        ? p.a + (p.a === 1 ? ' row of ' : ' rows of ') + p.b + '. How many squares?'
-        : p.total + ' squares in ' + p.a + (p.a === 1 ? ' row' : ' rows') + '. How many in each row?';
-    }
-    return p.op === 'mul'
-      ? p.a + (p.a === 1 ? ' block with ' : ' blocks with ') + p.b + ' in each. How many altogether?'
-      : p.total + ' shared equally between ' + p.a + (p.a === 1 ? ' block' : ' blocks') + '. How many in each?';
-  }
-  function hint(p) {
-    var seq = [], i;
-    if (p.op === 'mul') {
-      for (i = 1; i < p.a; i++) seq.push(p.b * i);
-      seq.push('<b>?</b>');
-      return 'Count by ' + p.b + 's, ' + p.a + (p.a === 1 ? ' time: ' : ' times: ') + seq.join(', ');
-    }
-    for (i = 1; i <= p.b; i++) seq.push(p.a * i);
-    return 'Count by ' + p.a + 's up to ' + p.total + ': ' + seq.join(', ') + '. <b>How many numbers is that?</b>';
-  }
   function openQuestion(i) {
     var p = tray[i];
     q = { i: i, p: p, input: '', done: false };
-    var size = Math.min(34, Math.floor(250 / p.cols), Math.floor(140 / p.rows));
-    var stage = $('q-stage'); stage.innerHTML = ''; stage.appendChild(pieceEl(p, size, false));
-    $('q-words').textContent = words(p);
+    // Number blocks get big dotted cells, unless a number is too big to show as dots.
+    var pips = !!game.pips && p.kind === 'parts' && p.labels.every(function (v) { return v === null || v <= 9; });
+    var size = Math.min(pips ? 62 : 34, Math.floor(250 / p.cols), Math.floor(140 / p.rows));
+    var stage = $('q-stage'); stage.innerHTML = ''; stage.appendChild(pieceEl(p, size, false, pips));
+    $('q-words').textContent = game.words(p);
     $('q-left').textContent = leftSide(p);
-    $('q-hint').innerHTML = p.tries ? hint(p) : '';
+    $('q-eq').classList.toggle('long', leftSide(p).length > 7);
+    $('q-hint').innerHTML = p.tries ? game.hint(p) : '';
     $('q-ans').className = '';
     showInput();
     $('q-overlay').classList.add('open');
@@ -819,10 +1077,9 @@ h1 span { color: var(--accent); }
       q.done = true;
       p.unlocked = true;
       solved++;
-      var key = factKey(p.a, p.b);
       var wentUp = false;
       if (p.tries === 0) {
-        firstTry++; streak++; score += 10; review.delete(key);
+        firstTry++; streak++; score += 10; review.delete(p.rkey);
         if (settings.auto && settings.level < LEVELS.length) {
           settings.progress++;
           if (settings.progress >= NEED) { settings.level++; settings.progress = 0; wentUp = true; }
@@ -846,18 +1103,17 @@ h1 span { color: var(--accent); }
       sfx.wrong();
       // A miss takes one step back, so moving up means she really knows them.
       if (settings.auto && settings.progress > 0) { settings.progress--; save(); }
-      var f = [Math.min(p.a, p.b), Math.max(p.a, p.b)];
-      review.set(factKey(p.a, p.b), f); sessionMissed.set(factKey(p.a, p.b), f);
+      review.set(p.rkey, p.fact); sessionMissed.set(p.rkey, game.missText(p));
       q.input = '';
       void ans.offsetWidth; ans.classList.add('wrong');
       showInput();
       $('q-hint').innerHTML = p.tries >= 3
         ? 'The answer is <b>' + p.answer + '</b>. Type it in to unlock the block.'
-        : 'Not quite. ' + hint(p);
+        : 'Not quite. ' + game.hint(p);
       renderStats();
     }
   }
-  $('q-hint-btn').addEventListener('click', function () { if (q && !q.done) $('q-hint').innerHTML = hint(q.p); });
+  $('q-hint-btn').addEventListener('click', function () { if (q && !q.done) $('q-hint').innerHTML = game.hint(q.p); });
   $('q-close').addEventListener('click', closeQuestion);
   $('q-overlay').addEventListener('pointerdown', function (e) { if (e.target === this) closeQuestion(); });
   window.addEventListener('keydown', function (e) {
@@ -870,18 +1126,17 @@ h1 span { color: var(--accent); }
 
   // ---------- settings dialog ----------
   (function buildSettings() {
-    var box = $('s-tables');
-    for (var t = 1; t <= 12; t++) {
-      var b = document.createElement('button');
-      b.type = 'button'; b.className = 'tog'; b.dataset.t = t; b.textContent = '×' + t;
-      box.appendChild(b);
-    }
+    var box = $('s-opts');
+    $('s-opt-label').textContent = game.optLabel;
+    game.buildOptions(box);
     box.addEventListener('click', function (e) {
       var b = e.target.closest('.tog'); if (!b) return;
-      var t = +b.dataset.t, idx = settings.tables.indexOf(t);
-      if (idx >= 0) { if (settings.tables.length > 1) settings.tables.splice(idx, 1); }
-      else settings.tables.push(t);
-      paintSettings();
+      game.clickOption(+b.dataset.v); paintSettings();
+    });
+    game.modes.forEach(function (m) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'tog'; b.dataset.mode = m[0]; b.textContent = m[1];
+      $('s-mode').appendChild(b);
     });
     $('s-mode').addEventListener('click', function (e) {
       var b = e.target.closest('.tog'); if (!b) return;
@@ -894,14 +1149,11 @@ h1 span { color: var(--accent); }
     });
     $('s-auto-box').hidden = !settings.auto;
     $('s-custom-box').hidden = settings.auto;
-    var L = LEVELS[settings.level - 1];
     $('s-level').textContent = 'Level ' + settings.level + ' of ' + LEVELS.length;
-    $('s-level-desc').textContent = L.tables.map(function (t) { return '×' + t; }).join(' ')
-      + (L.mode === 'both' ? ', multiplying and dividing' : ', multiplying only')
-      + (L.max ? ', numbers up to 12' : '')
+    $('s-level-desc').textContent = game.describe(LEVELS[settings.level - 1])
       + '. You move up after ' + NEED + ' right on the first try.';
-    Array.prototype.forEach.call($('s-tables').children, function (b) {
-      b.setAttribute('aria-pressed', settings.tables.indexOf(+b.dataset.t) >= 0);
+    Array.prototype.forEach.call($('s-opts').children, function (b) {
+      b.setAttribute('aria-pressed', game.optionOn(+b.dataset.v));
     });
     Array.prototype.forEach.call($('s-mode').children, function (b) {
       b.setAttribute('aria-pressed', b.dataset.mode === settings.mode);
