@@ -194,9 +194,9 @@ h1 span { color: var(--accent); }
   min-width: 78px; height: 50px; padding: 0 8px; border: 3px solid var(--ink); border-radius: 12px;
   display: grid; place-items: center; background: var(--paper); font-variant-numeric: tabular-nums;
 }
-#q-ans.wrong { animation: shake .35s; border-color: var(--accent); }
+#q-ans.wrong { animation: nudge .35s; }
 #q-ans.right { border-color: var(--good); background: #d9f6ec; color: var(--good); }
-@keyframes shake { 25% { transform: translateX(-7px); } 50% { transform: translateX(7px); } 75% { transform: translateX(-4px); } }
+@keyframes nudge { 40% { transform: scale(1.08); } }
 #q-hint { font-size: 14px; min-height: 2.7em; display: grid; place-items: center; }
 #q-hint b { color: var(--accent); }
 .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; width: 100%; }
@@ -247,7 +247,7 @@ h1 span { color: var(--accent); }
     <div class="stats">
       <div class="stat"><small>Score</small><b id="score">0</b></div>
       <div class="stat"><small>Best</small><b id="best">0</b></div>
-      <div class="stat"><small>Streak</small><b id="streak">0</b></div>
+      <div class="stat"><small>Solved</small><b id="solved">0</b></div>
     </div>
     <button class="pill-btn" id="btn-settings" type="button">Levels</button>
     <button class="pill-btn" id="btn-new" type="button">New game</button>
@@ -665,6 +665,7 @@ h1 span { color: var(--accent); }
 
   // ---------- state ----------
   var grid, tray, score, streak, solved, firstTry, busy, over;
+  // "streak" is only used to add an extra note to the chime; it is never shown, so a miss costs nothing.
   var review = new Map();       // facts she got wrong, asked again sooner
   var sessionMissed = new Map();
   var cellPx = 34;
@@ -680,26 +681,31 @@ h1 span { color: var(--accent); }
         var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
         actx = new AC();
         // Everything plays into one bus, with a soft echo for a bit of space.
-        bus = actx.createGain(); bus.gain.value = 0.8; bus.connect(actx.destination);
+        // A compressor on the way out stops overlapping sounds stacking up into something loud.
+        var out = actx.createDynamicsCompressor();
+        out.threshold.value = -20; out.ratio.value = 8; out.attack.value = 0.005; out.release.value = 0.2;
+        out.connect(actx.destination);
+        bus = actx.createGain(); bus.gain.value = 0.8; bus.connect(out);
         var delay = actx.createDelay(1), feedback = actx.createGain(), wet = actx.createGain(), damp = actx.createBiquadFilter();
         delay.delayTime.value = 0.21; feedback.gain.value = 0.3; wet.gain.value = 0.32;
         damp.type = 'lowpass'; damp.frequency.value = 2200;
         bus.connect(delay); delay.connect(damp); damp.connect(feedback); feedback.connect(delay);
-        damp.connect(wet); wet.connect(actx.destination);
+        damp.connect(wet); wet.connect(out);
       }
       if (actx.state === 'suspended') actx.resume();
       return actx;
     } catch (e) { return null; }
   }
   // One synth note: two detuned saw waves and a sine underneath, through a low-pass filter
-  // that closes as the note fades. "soft" drops the saws for a rounder tone.
-  function tone(freq, at, dur, vol, slideTo, soft) {
+  // that closes as the note fades. "soft" drops the saws for a rounder tone; "mellow" keeps
+  // the saws but starts the filter lower so the note is less bright.
+  function tone(freq, at, dur, vol, slideTo, soft, mellow) {
     var a = audio(); if (!a) return;
     try {
       var t = a.currentTime + at, end = t + dur;
       var filter = a.createBiquadFilter(), amp = a.createGain();
-      filter.type = 'lowpass'; filter.Q.value = 4;
-      filter.frequency.setValueAtTime(Math.min(8000, freq * 6), t);
+      filter.type = 'lowpass'; filter.Q.value = mellow ? 1 : 4;
+      filter.frequency.setValueAtTime(Math.min(8000, freq * (mellow ? 2.5 : 6)), t);
       filter.frequency.exponentialRampToValueAtTime(Math.max(250, freq * 1.2), end);
       amp.gain.setValueAtTime(0.0001, t);
       amp.gain.linearRampToValueAtTime((vol || 0.2) * 0.55, t + 0.035);
@@ -719,10 +725,11 @@ h1 span { color: var(--accent); }
   var sfx = {
     pick: function () { tone(660, 0, 0.12, 0.12); },
     place: function () { tone(220, 0, 0.28, 0.24, 110); },
-    wrong: function () { tone(196, 0, 0.4, 0.26, 147, true); },
+    wrong: function () { tone(440, 0, 0.3, 0.16, null, true); },
+    // Kept low, mellow and quiet: she hears this one more than any other.
     correct: function (hot) {
-      [523, 659, 784, 1047].forEach(function (f, i) { tone(f, i * 0.09, 0.5, 0.18); });
-      if (hot) tone(1319, 0.36, 0.7, 0.18);
+      [392, 494, 587, 784].forEach(function (f, i) { tone(f, i * 0.1, 0.32, 0.09, null, false, true); });
+      if (hot) tone(988, 0.4, 0.4, 0.06, null, true);
     },
     clear: function (lines) {
       tone(220, 0, 0.6, 0.12, 1760);
@@ -754,7 +761,64 @@ h1 span { color: var(--accent); }
   function again(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
 
   // ---------- pieces ----------
+  // How well a shape suits the board right now: its best spot, scored by lines it would
+  // clear, then by how snugly it sits against walls and other blocks. -1 if it fits nowhere.
+  function fitScore(cells) {
+    var rows = 1 + Math.max.apply(null, cells.map(function (x) { return x[0]; }));
+    var cols = 1 + Math.max.apply(null, cells.map(function (x) { return x[1]; }));
+    var own = {}, best = -1, i, k;
+    cells.forEach(function (x) { own[x[0] + ',' + x[1]] = true; });
+    var rowFill = [], colFill = [];
+    for (i = 0; i < N; i++) { rowFill.push(0); colFill.push(0); }
+    for (i = 0; i < N; i++) for (k = 0; k < N; k++) if (grid[i][k]) { rowFill[i]++; colFill[k]++; }
+    for (var r0 = 0; r0 <= N - rows; r0++) for (var c0 = 0; c0 <= N - cols; c0++) {
+      var ok = true, touch = 0, addR = {}, addC = {};
+      for (i = 0; i < cells.length && ok; i++) {
+        var r = r0 + cells[i][0], c = c0 + cells[i][1];
+        if (grid[r][c]) { ok = false; break; }
+        addR[r] = (addR[r] || 0) + 1; addC[c] = (addC[c] || 0) + 1;
+        [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) {
+          if (own[(cells[i][0] + d[0]) + ',' + (cells[i][1] + d[1])]) return;
+          var rr = r + d[0], cc = c + d[1];
+          if (rr < 0 || cc < 0 || rr >= N || cc >= N || grid[rr][cc]) touch++;
+        });
+      }
+      if (!ok) continue;
+      var lines = 0;
+      for (k in addR) if (rowFill[k] + addR[k] === N) lines++;
+      for (k in addC) if (colFill[k] + addC[k] === N) lines++;
+      var sc = lines * 100 + touch / cells.length * 10;
+      if (sc > best) best = sc;
+    }
+    return best;
+  }
+  // Every way of drawing n cells: each shape, turned and flipped.
+  function allShapes(n) {
+    var seen = {}, out = [];
+    SHAPES[n].forEach(function (str) {
+      var cells = parseShape(str);
+      for (var f = 0; f < 2; f++) {
+        for (var t = 0; t < 4; t++) {
+          cells = rotate(cells);
+          var sorted = cells.slice().sort(function (p, q) { return p[0] - q[0] || p[1] - q[1]; });
+          var key = JSON.stringify(sorted);
+          if (!seen[key]) { seen[key] = true; out.push(sorted); }
+        }
+        cells = flip(cells);
+      }
+    });
+    return out;
+  }
   function finishPiece(p, fact) {
+    if (p.kind === 'array') p.fit = fitScore(p.cells);
+    else {
+      // The shape of these blocks is free, so use whichever one suits the board best.
+      p.fit = -2;
+      allShapes(p.cells.length).forEach(function (cells) {
+        var sc = fitScore(cells) + Math.random();
+        if (sc > p.fit) { p.fit = sc; p.cells = cells; }
+      });
+    }
     p.id = nextId++;
     p.rows = 1 + Math.max.apply(null, p.cells.map(function (x) { return x[0]; }));
     p.cols = 1 + Math.max.apply(null, p.cells.map(function (x) { return x[1]; }));
@@ -771,15 +835,19 @@ h1 span { color: var(--accent); }
   }
   function pieceKey(p) { return p.rkey + '|' + p.op; }
   function makePiece(others) {
+    // Look at several possible questions and keep the one whose block helps the board most:
+    // one that clears a line if there is one, otherwise one that tucks in neatly.
     var keys = others.filter(Boolean).map(pieceKey);
-    var fallback = null;
-    for (var i = 0; i < 40; i++) {
+    var best = null, fallback = null, found = 0;
+    for (var i = 0; i < 40 && found < 8; i++) {
       var p = buildPiece();
       if (keys.indexOf(pieceKey(p)) >= 0) continue;
-      if (fitsAnywhere(p)) return p;
-      fallback = fallback || p;
+      if (p.fit < 0) { fallback = fallback || p; continue; }
+      found++;
+      p.fit += Math.random() * 4;
+      if (!best || p.fit > best.fit) best = p;
     }
-    return fallback || buildPiece();
+    return best || fallback || buildPiece();
   }
   function colorOf(p, i) { return p.colors ? p.colors[i] : p.color; }
   function leftSide(p) { return game.left(p); }
@@ -878,7 +946,7 @@ h1 span { color: var(--accent); }
     $('score').textContent = score;
     if (score > best) { best = score; save(); }
     $('best').textContent = best;
-    $('streak').textContent = streak;
+    $('solved').textContent = solved;
     renderLevel();
   }
   function renderLevel() {
@@ -1086,7 +1154,7 @@ h1 span { color: var(--accent); }
           save();
         }
       }
-      else { streak = 0; score += 3; }
+      else { streak = 0; score += 10; }
       ans.classList.add('right');
       sfx.correct(streak >= 3);
       flash('47,191,152');
@@ -1095,21 +1163,20 @@ h1 span { color: var(--accent); }
       if (!calm) again(document.querySelector('#q-overlay .card'), 'win');
       $('q-hint').innerHTML = '<b style="color:var(--good)">' + pick(['Yes!', 'You got it!', 'Correct!', 'Nice one!']) + '</b>&nbsp;' + fullFact(p);
       renderStats();
-      var idx = q.i;
-      setTimeout(function () { closeQuestion(); renderTray(idx); if (wentUp) levelUp(); }, 900);
+      var idx = q.i, mine = q;
+      // If she has already tapped the next block, leave that question open.
+      setTimeout(function () { if (q === mine) closeQuestion(); renderTray(idx); if (wentUp) levelUp(); }, 900);
     } else {
       p.tries++;
       streak = 0;
       sfx.wrong();
-      // A miss takes one step back, so moving up means she really knows them.
-      if (settings.auto && settings.progress > 0) { settings.progress--; save(); }
       review.set(p.rkey, p.fact); sessionMissed.set(p.rkey, game.missText(p));
       q.input = '';
       void ans.offsetWidth; ans.classList.add('wrong');
       showInput();
       $('q-hint').innerHTML = p.tries >= 3
         ? 'The answer is <b>' + p.answer + '</b>. Type it in to unlock the block.'
-        : 'Not quite. ' + game.hint(p);
+        : 'Have another go. ' + game.hint(p);
       renderStats();
     }
   }

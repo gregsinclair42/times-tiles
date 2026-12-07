@@ -31,7 +31,20 @@ A fact becomes an array block when its product is 16 or less (65% of the time); 
 - **Number blocks** have one cell per number. `8 + 7` is a two-cell block; in the question the cells are drawn as dot patterns (like dominoes) when every number is 9 or less, and as numerals otherwise. `15 − 7` is a two-cell block showing `7` and `?`: two parts that make 15.
 - **Two-digit sums** split each number into tens and ones, so `34 + 25` is a four-cell block showing `30`, `4`, `20`, `5`.
 
+## Blocks that suit the board
+
+The game picks blocks that help her keep going:
+
+- For each new block it looks at up to 8 possible questions and keeps the one whose block scores best on the current board.
+- A block scores highest if it can complete a row or column somewhere. After that, it scores by how snugly it can sit against walls and other blocks.
+- Equal-group, counting and number blocks can be drawn in several shapes, so every shape, turn and flip is tried and the best one is used. Array blocks keep their rows-by-columns shape.
+- A little randomness is mixed in so the questions stay varied.
+
+The header shows **Solved**, a count of blocks solved this game, which only goes up.
+
 ## Learning support
+
+A wrong answer never costs anything: no points, level progress or counters go down, and there is no buzzer or red mark.
 
 - A wrong answer shows a hint: skip counting in Times Tiles; counting on, counting back, or tens-then-ones in Sum Tiles. After three wrong answers the answer is shown and she types it in.
 - Facts answered wrong come back more often (35% of new blocks draw from them) until answered right on the first try.
@@ -39,17 +52,17 @@ A fact becomes an array block when its product is 16 or less (65% of the time); 
 
 ## Sound and effects
 
-- A right answer plays a rising chime, flashes the screen green and throws confetti from the answer box. The unlocked block pulses in the tray.
+- A right answer plays a short, quiet, mellow rising chime (it is the sound she hears most), flashes the screen green and throws confetti from the answer box. The unlocked block pulses in the tray.
 - A cleared row or column plays a sweep and chord (longer for two or more lines), flashes the screen gold, shakes the board, and each cleared square flashes white and bursts.
-- Smaller sounds mark picking up a block, placing it, a wrong answer, a level-up and game over.
-- Sounds are synthesised in the browser with Web Audio, so there are no audio files. Each note is two detuned saw waves and a sine through a low-pass filter, with a soft echo on everything. The **Sound on / Sound off** button in the header mutes them, and the choice is saved.
+- Smaller sounds mark picking up a block, placing it, a level-up and game over. A wrong answer gets a single soft neutral note and a small pulse of the answer box.
+- Sounds are synthesised in the browser with Web Audio, so there are no audio files. Each note is two detuned saw waves and a sine through a low-pass filter, with a soft echo on everything and a compressor so overlapping sounds cannot stack up loud. The **Sound on / Sound off** button in the header mutes them, and the choice is saved.
 - Flashes, confetti and the shake are skipped when the device asks for reduced motion.
 
 ## Levels
 
 By default each game gets harder as she learns. Each level adds one new thing.
 
-- Each answer that is right on the first try fills one step of the level bar. A wrong answer takes one step back. Ten steps moves her up a level.
+- Each answer that is right on the first try fills one step of the level bar. Ten steps moves her up a level. The bar never goes down.
 - The level and progress carry over between games and visits. Each game keeps its own.
 - Blocks already in the tray stay as they are when she levels up; new blocks use the new level.
 
@@ -99,7 +112,7 @@ Settings, level, the sound choice and best score are kept in the browser's `loca
 
 ## Scoring
 
-- Right on the first try: 10 points. Right after a miss: 3.
+- A right answer: 10 points, however many tries it took.
 - Placing a block: 1 point per cell.
 - Clearing lines: 20 × lines², so two lines at once score 80.
 
