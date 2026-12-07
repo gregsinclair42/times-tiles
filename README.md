@@ -54,7 +54,7 @@ A wrong answer never costs anything: no points, level progress or counters go do
 
 - A right answer plays a short, quiet, mellow rising chime (it is the sound she hears most), flashes the screen green and throws confetti from the answer box. The unlocked block pulses in the tray.
 - A cleared row or column plays a sweep and chord (longer for two or more lines), flashes the screen gold, shakes the board, and each cleared square flashes white and bursts.
-- Smaller sounds mark picking up a block, placing it, a level-up and game over. A wrong answer gets a single soft neutral note and a small pulse of the answer box.
+- Placing a block makes a short click, like a wooden block being set down. Smaller sounds mark picking up a block, a level-up and game over. A wrong answer gets a single soft neutral note and a small pulse of the answer box.
 - Sounds are synthesised in the browser with Web Audio, so there are no audio files. Each note is two detuned saw waves and a sine through a low-pass filter, with a soft echo on everything and a compressor so overlapping sounds cannot stack up loud. The **Sound on / Sound off** button in the header mutes them, and the choice is saved.
 - Flashes, confetti and the shake are skipped when the device asks for reduced motion.
 
